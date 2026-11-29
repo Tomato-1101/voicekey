@@ -94,6 +94,9 @@ final class SettingsRedesignTests: XCTestCase {
         // 例の中の改行（番号付きの見本）が、字下げを取った素の改行で入っている
         XCTAssertTrue(TextFormatter.defaultPrompt.contains("「やることが3つあります。\n1. Aを送ること\n2. Bを変えること\n3. Cを取ること」"))
         XCTAssertTrue(TextFormatter.defaultPrompt.contains("文を分けても、丁寧さと言い方は話したまま"))
+        // 日本語で書いた指示につられて、ほかの言語で話した文を日本語に訳さない（タイ語・ヒンディー語・ベトナム語で実際に訳された）
+        XCTAssertTrue(TextFormatter.defaultPrompt.contains(
+            "\n- 話した言語のまま出力する。日本語以外（英語・韓国語・タイ語など）で話した文は、その言語のまま整える。日本語に訳さない\n"))
         XCTAssertTrue(TextFormatter.defaultPrompt.hasSuffix("- 質問は質問のまま、依頼は依頼のまま残す"))
         XCTAssertFalse(TextFormatter.defaultPrompt.contains("このプリセットで追加で許可される操作"))
     }

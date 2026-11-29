@@ -145,7 +145,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 辞書ファイルを読み、辞書ページの取り込みシートにその中身を貼った状態で開く（自動では取り込まない）。
     /// 読めないファイルは何もせず、理由だけを行動ログに 1 行残す（本文はログに出さない・外へ送らない）
     private func openDictionaryImport(path: String) {
-        switch DictionaryImport.readText(at: URL(fileURLWithPath: path)) {
+        // 読むのはメインスレッドの外。URL は外のアプリから届くので、応答の遅い場所（ネットワーク上のフォルダ等）を
+        // 指されても、読み終わるまでアプリ全体（録音キーも）が固まらないようにする
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = DictionaryImport.readText(at: URL(fileURLWithPath: path))
+            DispatchQueue.main.async { [weak self] in
+                self?.showDictionaryImport(result)
+            }
+        }
+    }
+
+    /// 読んだ結果を取り込みシートに出す（メインスレッド）
+    private func showDictionaryImport(_ result: Result<String, DictionaryImport.ReadError>) {
+        switch result {
         case .success(let text):
             ActionLog.shared.write("ui", "[辞書] URL から取り込み画面を開く \(text.count) 文字")
             guard let statusBar else {

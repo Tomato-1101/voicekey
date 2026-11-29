@@ -37,7 +37,7 @@ class TestParse(unittest.TestCase):
         self.assertEqual(result.unreadable, 0)
 
     def test_leading_decoration_removed(self):
-        """行頭の - * ・ • と番号（1. 1)）を 1 つだけ取る。"""
+        """行頭の - * ・ • と番号（1. 1)）を取る。"""
         text = "- a → 1\n* b → 2\n・c → 3\n• d → 4\n1. e → 5\n12) f → 6"
         self.assertEqual(
             self._pairs(text),
@@ -110,6 +110,31 @@ class TestParse(unittest.TestCase):
         """同じ変換元が複数あれば後の行を採用する。"""
         self.assertEqual(self._pairs("a → 1\nb → 2\na → 3"), [("b", "2"), ("a", "3")])
 
+    def test_parser_matches_mac(self):
+        """Mac 版と読み方が食い違っていた形（2.7.0 の配布前レビュー）。Mac 側のテストにも同じ入力を置く。"""
+        # 記号と番号が両方付いた行は、記号 → 番号の 2 段で取る
+        self.assertEqual(self._pairs("- 1. a → 1\n* 2) b → 2"), [("a", "1"), ("b", "2")])
+        # 先頭の | が無い罫線・間に空白のある罫線・バッククォート 4 個以上のフェンスは無視する
+        result = di.parse("--- | ---\n| - - | - |\n````\n````markdown\nボイスキー → voicekey")
+        self.assertEqual(result.pairs, (("ボイスキー", "voicekey"),))
+        self.assertEqual(result.unreadable, 0)
+        # フェンスの言語名は英数字まで（日本語が続く行はフェンスではない＝読めなかった行）
+        self.assertEqual(di.parse("```メモ").unreadable, 1)
+        # 囲みを外した後の前後の空白も取る
+        self.assertEqual(self._pairs('" a " → 「 b 」\n| ` c ` | " d " |'), [("a", "b"), ("c", "d")])
+        # 囲みの中が空白だけの変換元は読めなかった行（空白 1 つを置き換えるルールを作らない）
+        result = di.parse('" " → voicekey\n| ` ` | x |')
+        self.assertEqual(result.pairs, ())
+        self.assertEqual(result.unreadable, 2)
+
+    def test_many_lines(self):
+        """行数が多くても読める（同じ変換元は後の行だけ・並びは後の行の位置）。"""
+        lines = [f"語{i} → 先{i}" for i in range(50000)] + ["語0 → 上書き"]
+        pairs = di.parse("\n".join(lines)).pairs
+        self.assertEqual(len(pairs), 50000)
+        self.assertEqual(pairs[0], ("語1", "先1"))
+        self.assertEqual(pairs[-1], ("語0", "上書き"))
+
     def test_bom_and_crlf(self):
         """ファイル先頭の BOM と CRLF の改行でも読める。"""
         self.assertEqual(self._pairs("﻿a → 1\r\nb → 2\r\n"), [("a", "1"), ("b", "2")])
@@ -144,6 +169,33 @@ class TestClassify(unittest.TestCase):
         self.assertEqual(
             (same.status, same.checked, same.selectable, same.note),
             (di.STATUS_SAME, False, False, "変換元と変換先が同じです。"),
+        )
+
+    def test_existing_rule_is_matched_exactly(self):
+        """既存の行とは文字どおりに照合する（前後に空白のある行は別のルール。Mac 版と同じ）。"""
+        rules = [{"from": " foo ", "to": "x", "enabled": True}]
+        candidates = di.classify([("foo", "bar")], rules)
+        self.assertEqual(candidates[0].status, di.STATUS_NEW)
+        self.assertEqual(
+            di.apply(rules, candidates),
+            [{"from": " foo ", "to": "x", "enabled": True}, {"from": "foo", "to": "bar", "enabled": True}],
+        )
+
+    def test_duplicate_existing_rules_use_first_line(self):
+        """辞書に同じ変換元が重なっていれば上の行と突き合わせ、取り込みも上の行を直す。"""
+        rules = [
+            {"from": "ボイスキー", "to": "1", "enabled": False},
+            {"from": "ボイスキー", "to": "2", "enabled": True},
+        ]
+        candidates = di.classify([("ボイスキー", "3")], rules)
+        self.assertEqual(candidates[0].status, di.STATUS_OVERWRITE)
+        self.assertEqual(candidates[0].note, di.overwrite_note("1"))
+        self.assertEqual(
+            di.apply(rules, candidates),
+            [
+                {"from": "ボイスキー", "to": "3", "enabled": True},
+                {"from": "ボイスキー", "to": "2", "enabled": True},
+            ],
         )
 
     def test_short_source_is_unchecked_but_selectable(self):

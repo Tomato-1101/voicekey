@@ -25,12 +25,13 @@ EXPORT_FILE_NAME = "voicekey-dictionary.txt"
 # 取り込みでファイルから読む上限（これを超えるファイルは読まない）
 MAX_FILE_BYTES = 1024 * 1024
 
-# 行頭の飾り（箇条書きの記号・番号）。1 つだけ取る
-_DECORATION = re.compile(r"^(?:[-*]\s+|・\s*|•\s+|\d+[.)]\s+)")
-# 表の罫線だけの行（| --- | :---: | のような行）
-_TABLE_RULE = re.compile(r"^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$")
-# コードフェンスだけの行（```、```text のように言語名が付いたものも）
-_FENCE = re.compile(r"^`{3,}[\w+-]*$")
+# 行頭の飾り。箇条書きの記号 → 番号の順に 1 つずつ取る（「- 1. ボイスキー → voicekey」も読む。Mac 版と同じ 2 段）
+_BULLET = re.compile(r"^(?:[-*•]\s+|・\s*)")
+_NUMBER = re.compile(r"^\d+[.)]\s+")
+# 表の罫線だけの行に使われる文字（| --- | :---: | のような行。先頭の | が無い形も AI は出す）
+_TABLE_RULE_CHARS = frozenset("|-: \t")
+# コードフェンスだけの行（```、````、```text のように言語名が付いたものも。言語名は英数字まで）
+_FENCE = re.compile(r"^`{3,}[A-Za-z0-9_+\-]*$")
 
 # 全体を囲む記号（開き, 閉じ）。1 重だけ取る。「**」は「*」より先に見る必要は無いが、長い方から並べておく
 _QUOTES = (("**", "**"), ("「", "」"), ("『", "』"), ("`", "`"), ('"', '"'), ("'", "'"))
@@ -145,11 +146,21 @@ def grapheme_length(text: str) -> int:
 
 
 def _unquote(value: str) -> str:
-    """全体を囲む記号を 1 重だけ取る（「ボイスキー」→ ボイスキー）。"""
+    """
+    全体を囲む記号を 1 重だけ取る（「ボイスキー」→ ボイスキー）。
+
+    囲みを外した後の前後の空白も取る（「" " → voicekey」を、空白 1 つの変換元として読まないため。
+    空白だけの変換元を辞書に入れると、文中の空白がすべて置き換わる）。
+    """
     for opening, closing in _QUOTES:
         if len(value) >= len(opening) + len(closing) and value.startswith(opening) and value.endswith(closing):
-            return value[len(opening):len(value) - len(closing)]
+            return value[len(opening):len(value) - len(closing)].strip()
     return value
+
+
+def _is_table_rule(line: str) -> bool:
+    """表の罫線だけの行か（`-` と `|` を含み、`|` `-` `:` 空白だけでできている）。"""
+    return "-" in line and "|" in line and all(ch in _TABLE_RULE_CHARS for ch in line)
 
 
 def _split_pair(line: str) -> Optional[Tuple[str, str]]:
@@ -198,11 +209,9 @@ def parse(text: str) -> ParseResult:
     unreadable = 0
     for raw_line in text.lstrip("﻿").splitlines():
         line = raw_line.strip()
-        if not line or line.startswith("#") or _FENCE.match(line):
+        if not line or line.startswith("#") or _FENCE.match(line) or _is_table_rule(line):
             continue
         if line.startswith("|"):
-            if _TABLE_RULE.match(line):
-                continue
             cells = [_unquote(cell) for cell in _table_cells(line)]
             if len(cells) != 2:
                 unreadable += 1
@@ -211,7 +220,7 @@ def parse(text: str) -> ParseResult:
                 continue  # 見出し行
             source, target = cells
         else:
-            line = _DECORATION.sub("", line, count=1)
+            line = _NUMBER.sub("", _BULLET.sub("", line, count=1), count=1)
             split = _split_pair(line)
             if split is None:
                 unreadable += 1
@@ -230,12 +239,18 @@ def parse(text: str) -> ParseResult:
     return ParseResult(tuple(pairs.items()), unreadable)
 
 
-def _first_rule_index(rules: Sequence[dict], source: str) -> int:
-    """辞書の中で、変換元が同じ最初の行の位置（無ければ -1）。"""
+def _first_rule_indexes(rules: Sequence[dict]) -> Dict[str, int]:
+    """
+    変換元 → 辞書の中で最初に出てくる行の位置の表を作る（重複していれば上の行＝先に当たる行）。
+
+    候補ごとに辞書を先頭から探し直すと、件数の多い取り込みで件数の 2 乗の時間がかかるので表にして引く。
+    照合は文字どおり（前後の空白も含める。置き換えの本体が変換元をそのまま探すため。Mac 版と同じ）。
+    """
+    indexes: Dict[str, int] = {}
     for index, rule in enumerate(rules):
-        if isinstance(rule, dict) and str(rule.get("from", "")) == source:
-            return index
-    return -1
+        if isinstance(rule, dict):
+            indexes.setdefault(str(rule.get("from", "")), index)
+    return indexes
 
 
 def classify(pairs: Sequence[Tuple[str, str]], rules: Sequence[dict]) -> List[Candidate]:
@@ -250,11 +265,12 @@ def classify(pairs: Sequence[Tuple[str, str]], rules: Sequence[dict]) -> List[Ca
         候補の並び（pairs と同じ順）
     """
     candidates: List[Candidate] = []
+    indexes = _first_rule_indexes(rules)
     for source, target in pairs:
         if source == target:
             candidates.append(Candidate(source, target, STATUS_SAME, False, False, NOTE_SAME))
             continue
-        index = _first_rule_index(rules, source)
+        index = indexes.get(source, -1)
         if index < 0:
             status, note = STATUS_NEW, ""
         else:
@@ -289,15 +305,17 @@ def apply(rules: Sequence[dict], selected: Sequence[Candidate]) -> List[dict]:
         反映後の辞書（各要素は {"from", "to", "enabled"}）
     """
     result = [dict(rule) for rule in rules if isinstance(rule, dict)]
+    indexes = _first_rule_indexes(result)
     for candidate in selected:
         if candidate.status not in (STATUS_NEW, STATUS_OVERWRITE):
             continue
         # 上書きは既存の行を直す。新規でも、同じ変換元の行がもうあればそれを直す（重複行を作らない）
-        index = _first_rule_index(result, candidate.source)
+        index = indexes.get(candidate.source, -1)
         if index >= 0:
             result[index]["to"] = candidate.target
             result[index]["enabled"] = True
         else:
+            indexes[candidate.source] = len(result)
             result.append({"from": candidate.source, "to": candidate.target, "enabled": True})
     return result
 

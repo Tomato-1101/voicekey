@@ -119,13 +119,80 @@ final class DictionaryImportTests: XCTestCase {
         XCTAssertEqual(result.unreadableLines, 2)
     }
 
-    /// 同じ from が複数あれば後の行を採用する
+    /// 同じ from が複数あれば後の行を採用する（並びも後の行の位置）
     func testLaterDuplicateWins() {
         let result = DictionaryImport.parse("ボイスキー → voice key\r\nボイスキー → voicekey")
         XCTAssertEqual(result.entries, [Entry(from: "ボイスキー", to: "voicekey")])
+        XCTAssertEqual(DictionaryImport.parse("a → 1\nb → 2\na → 3").entries,
+                       [Entry(from: "b", to: "2"), Entry(from: "a", to: "3")])
+    }
+
+    /// Windows 版と読み方が食い違っていた形（2.7.0 の配布前レビュー）。Windows 側のテストにも同じ入力を置く
+    func testParserMatchesWindows() {
+        // 記号と番号が両方付いた行は、記号 → 番号の 2 段で取る
+        XCTAssertEqual(DictionaryImport.parse("- 1. a → 1\n* 2) b → 2").entries,
+                       [Entry(from: "a", to: "1"), Entry(from: "b", to: "2")])
+        // 先頭の | が無い罫線・間に空白のある罫線・バッククォート 4 個以上のフェンスは無視する
+        let rules = DictionaryImport.parse("--- | ---\n| - - | - |\n````\n````markdown\nボイスキー → voicekey")
+        XCTAssertEqual(rules.entries, [Entry(from: "ボイスキー", to: "voicekey")])
+        XCTAssertEqual(rules.unreadableLines, 0)
+        // フェンスの言語名は英数字まで（日本語が続く行はフェンスではない＝読めなかった行）
+        XCTAssertEqual(DictionaryImport.parse("```メモ").unreadableLines, 1)
+        // 囲みを外した後の前後の空白も取る
+        XCTAssertEqual(DictionaryImport.parse("\" a \" → 「 b 」\n| ` c ` | \" d \" |").entries,
+                       [Entry(from: "a", to: "b"), Entry(from: "c", to: "d")])
+        // 囲みの中が空白だけの変換元は読めなかった行（空白 1 つを置き換えるルールを作らない）
+        let blank = DictionaryImport.parse("\" \" → voicekey\n| ` ` | x |")
+        XCTAssertEqual(blank.entries, [])
+        XCTAssertEqual(blank.unreadableLines, 2)
+    }
+
+    /// 貼り付けた文の先頭の BOM と CRLF の改行でも読める（ファイルを通さない経路）
+    func testParsesPastedBOMAndCRLF() {
+        XCTAssertEqual(DictionaryImport.parse("\u{FEFF}a → 1\r\nb → 2\r\n").entries,
+                       [Entry(from: "a", to: "1"), Entry(from: "b", to: "2")])
+    }
+
+    /// 行数が多くても固まらない（行ごとに配列を探し直すと行数の 2 乗の時間がかかる。読み直しは 1 文字打つたびに走る）
+    func testManyLinesAreParsedInLinearTime() {
+        let lines = (0..<50_000).map { "語\($0) → 先\($0)" } + ["語0 → 上書き"]
+        let text = lines.joined(separator: "\n")
+        let start = Date()
+        let entries = DictionaryImport.parse(text).entries
+        let elapsed = Date().timeIntervalSince(start)
+        XCTAssertEqual(entries.count, 50_000)
+        XCTAssertEqual(entries.first, Entry(from: "語1", to: "先1"))
+        XCTAssertEqual(entries.last, Entry(from: "語0", to: "上書き"))
+        // 選んだ候補を辞書へ入れるのも同じ（候補ごとに辞書を探し直さない）
+        let applied = DictionaryImport.apply(DictionaryImport.candidates(for: entries, existing: []), to: [])
+        XCTAssertEqual(applied.count, 50_000)
+        XCTAssertLessThan(elapsed, 20, "5 万行の読み取りに \(elapsed) 秒かかった")
     }
 
     // MARK: - 突き合わせ
+
+    /// 既存の行とは文字どおりに照合する（前後に空白のある行は別のルール。Windows 版と同じ）
+    func testExistingRuleIsMatchedExactly() {
+        let rules = [ReplacementRule(from: " foo ", to: "x", enabled: true)]
+        let candidates = DictionaryImport.candidates(for: [Entry(from: "foo", to: "bar")], existing: rules)
+        XCTAssertEqual(candidates.map(\.status), [.new])
+        let applied = DictionaryImport.apply(candidates, to: rules)
+        XCTAssertEqual(applied.map(\.from), [" foo ", "foo"])
+        XCTAssertEqual(applied.map(\.to), ["x", "bar"])
+    }
+
+    /// 辞書に同じ from が重なっていれば上の行と突き合わせ、取り込みも上の行を直す
+    func testDuplicateExistingRulesUseFirstLine() {
+        let rules = [
+            ReplacementRule(from: "a", to: "1", enabled: false),
+            ReplacementRule(from: "a", to: "2", enabled: true),
+        ]
+        let candidates = DictionaryImport.candidates(for: [Entry(from: "a", to: "3")], existing: rules)
+        XCTAssertEqual(candidates.map(\.status), [.overwrite(current: "1")])
+        let applied = DictionaryImport.apply(candidates, to: rules)
+        XCTAssertEqual(applied.map(\.to), ["3", "2"])
+        XCTAssertEqual(applied.map(\.enabled), [true, true])
+    }
 
     /// 新規・上書き・登録済み・同じ文字の 4 状態と、既定のチェック・注記
     func testCandidateStatuses() {
@@ -257,6 +324,14 @@ final class DictionaryImportTests: XCTestCase {
         XCTAssertEqual(DictionaryImport.readText(at: dir), .failure(.notRegularFile))
         XCTAssertEqual(DictionaryImport.readText(at: dir.appendingPathComponent("none.txt")),
                        .failure(.notRegularFile))
+
+        // 空のファイル・ちょうど上限の大きさのファイルは読める
+        let empty = dir.appendingPathComponent("empty.txt")
+        try Data().write(to: empty)
+        XCTAssertEqual(try DictionaryImport.readText(at: empty).get(), "")
+        let limit = dir.appendingPathComponent("limit.txt")
+        try Data(repeating: 0x61, count: DictionaryImport.maxFileBytes).write(to: limit)
+        XCTAssertEqual(try DictionaryImport.readText(at: limit).get().count, DictionaryImport.maxFileBytes)
 
         let big = dir.appendingPathComponent("big.txt")
         try Data(repeating: 0x61, count: DictionaryImport.maxFileBytes + 1).write(to: big)

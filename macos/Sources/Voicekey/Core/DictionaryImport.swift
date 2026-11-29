@@ -43,10 +43,16 @@ enum DictionaryImport {
 
     /// 貼り付けた文（またはファイルの中身）を 1 行 1 件として読む
     static func parse(_ text: String) -> ParseResult {
-        var entries: [Entry] = []
+        // 同じ from の前の行を捨てるため、捨てた位置は nil にしておき最後に詰める
+        var entries: [Entry?] = []
+        // from → entries の中の位置。行ごとに配列を探し直すと行数の 2 乗の時間がかかり、
+        // 1MB・十数万行の文を貼ると画面が固まる（読み直しは 1 文字打つたびに走る）
+        var position: [String: Int] = [:]
         var unreadable = 0
+        // 貼り付けた文の先頭に BOM が付いていることがある（1 行目の from に混ざるので取る。Windows 版と同じ）
+        let body = text.drop { $0 == "\u{FEFF}" }
         // `\r\n` も 1 文字の改行として扱われる（Character.isNewline）
-        for rawLine in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+        for rawLine in body.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
             let line = String(rawLine).trimmingCharacters(in: .whitespaces)
             if isIgnorable(line) { continue }
             let parsed: Entry?
@@ -70,18 +76,20 @@ enum DictionaryImport {
                 unreadable += 1
                 continue
             }
-            // 同じ from が複数あれば後の行を採用する（前の行は捨てる）
-            entries.removeAll { $0.from == entry.from }
+            // 同じ from が複数あれば後の行を採用する（前の行は捨て、並びも後の行の位置にする）
+            if let old = position[entry.from] { entries[old] = nil }
+            position[entry.from] = entries.count
             entries.append(entry)
         }
-        return ParseResult(entries: entries, unreadableLines: unreadable)
+        return ParseResult(entries: entries.compactMap { $0 }, unreadableLines: unreadable)
     }
 
     /// 読み飛ばす行か（空行・`#` で始まる行・表の罫線だけの行・コードフェンスだけの行）
     private static func isIgnorable(_ line: String) -> Bool {
         if line.isEmpty || line.hasPrefix("#") { return true }
-        // コードフェンス。AI は ```text のように言語名を付けがちなので、英数字の言語名までは同じ扱いにする
-        if line.range(of: #"^```[A-Za-z0-9_+\-]*$"#, options: .regularExpression) != nil { return true }
+        // コードフェンス。AI は ```text のように言語名を付けがちなので、英数字の言語名までは同じ扱いにする。
+        // 中にフェンスを含む文を包むときは ```` のように 4 個以上になるので、3 個以上を同じ扱いにする
+        if line.range(of: #"^`{3,}[A-Za-z0-9_+\-]*$"#, options: .regularExpression) != nil { return true }
         // 表の罫線（|---|:---:| など）。`-` を含み、`|` `-` `:` 空白だけでできている行
         if line.contains("-"), line.contains("|"),
            line.allSatisfy({ $0 == "|" || $0 == "-" || $0 == ":" || $0 == " " || $0 == "\t" }) {
@@ -203,11 +211,13 @@ enum DictionaryImport {
 
     /// 読めた候補を今の辞書と突き合わせて状態を付ける
     static func candidates(for entries: [Entry], existing: [ReplacementRule]) -> [Candidate] {
-        entries.map { entry in
+        let current = firstRuleIndex(existing)
+        return entries.map { entry in
             let status: Status
             if entry.from == entry.to {
                 status = .sameText
-            } else if let rule = existingRule(for: entry.from, in: existing) {
+            } else if let index = current[entry.from] {
+                let rule = existing[index]
                 status = rule.to == entry.to ? .registered : .overwrite(current: rule.to)
             } else {
                 status = .new
@@ -217,22 +227,29 @@ enum DictionaryImport {
         }
     }
 
-    /// 同じ from の既存行（前後の空白は無視。重複していれば上の行＝先に当たる行）
-    private static func existingRule(for from: String, in rules: [ReplacementRule]) -> ReplacementRule? {
-        rules.first { $0.from.trimmingCharacters(in: .whitespacesAndNewlines) == from }
+    /// from → 辞書の中で最初に出てくる行の位置（重複していれば上の行＝先に当たる行）。
+    /// 照合は文字どおり（前後の空白も含める）。置き換えの本体（`applyReplacements`）が from をそのまま探すので、
+    /// 「 foo 」の行と「foo」の候補は別のルール（空白を無視して合わせると、取り込んだ語が効かない行を上書きする）。
+    /// Windows 版も文字どおりに照合する。候補ごとに配列を探し直さないよう、表にして引く
+    private static func firstRuleIndex(_ rules: [ReplacementRule]) -> [String: Int] {
+        var index: [String: Int] = [:]
+        for (i, rule) in rules.enumerated() where index[rule.from] == nil {
+            index[rule.from] = i
+        }
+        return index
     }
 
     /// 選んだ候補を辞書へ入れた結果を返す（新規は末尾に有効で足す・上書きは既存行の to を置き換えて有効にする）
     static func apply(_ selected: [Candidate], to rules: [ReplacementRule]) -> [ReplacementRule] {
         var result = rules
+        var index = firstRuleIndex(result)
         for candidate in selected where candidate.isSelectable {
             let from = candidate.entry.from
-            if let index = result.firstIndex(where: {
-                $0.from.trimmingCharacters(in: .whitespacesAndNewlines) == from
-            }) {
-                result[index].to = candidate.entry.to
-                result[index].enabled = true
+            if let i = index[from] {
+                result[i].to = candidate.entry.to
+                result[i].enabled = true
             } else {
+                index[from] = result.count
                 result.append(ReplacementRule(from: from, to: candidate.entry.to, enabled: true))
             }
         }
@@ -307,8 +324,17 @@ enum DictionaryImport {
         guard let values = try? resolved.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
               values.isRegularFile == true else { return .failure(.notRegularFile) }
         if let size = values.fileSize, size > maxFileBytes { return .failure(.tooLarge) }
-        guard let data = try? Data(contentsOf: resolved) else { return .failure(.unreadable) }
-        // サイズ表示と実体がずれていても上限を守る
+        // 上限 + 1 バイトまでしか読まない。サイズが取れない・読んでいる間に伸びるファイルでも、
+        // メモリに載せる量が上限で止まる（全部読んでから大きさを見ると、その前に載せてしまう）
+        guard let handle = try? FileHandle(forReadingFrom: resolved) else { return .failure(.unreadable) }
+        defer { try? handle.close() }
+        let data: Data
+        do {
+            // 空のファイルは nil が返る（読めなかったのとは別）
+            data = try handle.read(upToCount: maxFileBytes + 1) ?? Data()
+        } catch {
+            return .failure(.unreadable)
+        }
         guard data.count <= maxFileBytes else { return .failure(.tooLarge) }
         guard let text = String(data: data, encoding: .utf8) else { return .failure(.notUTF8) }
         // 先頭の BOM は 1 行目の from に混ざるので取る
