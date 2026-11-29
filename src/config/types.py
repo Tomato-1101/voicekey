@@ -115,7 +115,6 @@ class HotkeySlotConfig:
         api_model: モデル名（空ならエンジンの既定）
         api_prompt: 文字起こしのヒントテキスト
         format_enabled: 貼り付け前に LLM テキスト整形を行うか
-        format_preset: 整え方（standard / punctuation / clean / bullets）
     """
     hotkey: str = "<f2>"
     hotkey_mode: str = HotkeyMode.TOGGLE.value
@@ -123,7 +122,6 @@ class HotkeySlotConfig:
     api_model: str = ""
     api_prompt: str = ""
     format_enabled: bool = False
-    format_preset: str = "standard"
 
 
 @dataclass

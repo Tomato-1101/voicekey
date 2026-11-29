@@ -1220,7 +1220,9 @@ final class AppController: ObservableObject {
     /// 最終の文（と撮った画像）を前面アプリへ貼る。ストリーミング／REST の両経路の共通部分
     ///
     /// 履歴への記録・計測の記録・失敗の通知までをここで行う。Enter と実績の集計は呼び出し側。
-    private func pasteOutput(_ output: String, screenshots: ScreenshotSession?, generation: Int) async
+    /// - Parameter raw: 音声認識そのままの文（整形・正規化・辞書・翻訳の前）。履歴に残し、
+    ///   「AI に提案をもらう」で聞き間違いを探す材料にする。手に入らない経路は nil
+    private func pasteOutput(_ output: String, raw: String? = nil, screenshots: ScreenshotSession?, generation: Int) async
         -> (result: PasteResult, target: FrontAppTracker.Snapshot) {
         // 貼り付け先アプリを貼り付け直前に再取得する（録音中に切り替えた場合は今の前面が正）
         let target = frontApp.snapshot()
@@ -1243,7 +1245,7 @@ final class AppController: ObservableObject {
         // 貼り付けに失敗しても履歴から救出できるよう、貼り付け前に記録する（履歴保存 OFF はスキップ）。
         // 画像は保存しない（印入りの文だけ）
         if config.historyEnabled, !text.isEmpty {
-            history.add(text, appBundleID: target.bundleID, appName: target.name)
+            history.add(text, raw: raw, appBundleID: target.bundleID, appName: target.name)
         }
         let pasteStart = ProcessInfo.processInfo.systemUptime
         let pasted: Bool
@@ -2095,6 +2097,8 @@ final class AppController: ObservableObject {
                     let shots = await settledScreenshots(
                         context.screenshots, generation: generation, backend: transcriber.backend)
                     if discardIfAbandoned(generation) { return }
+                    // 履歴に残す認識の原文（`[画像N]` の印を入れる前・整形などの前）
+                    let rawTranscript = streamed
                     if let shots { streamed = shots.insertMarkers(into: streamed) }
                     // 整形が有効なら貼り付け前に LLM で整形（失敗時は原文が返る）
                     let streamFmtStart = ProcessInfo.processInfo.systemUptime
@@ -2127,7 +2131,8 @@ final class AppController: ObservableObject {
                     timelines[generation]?.translateMs = streamTranslateMs
                     // 整形・翻訳を待っている間に打ち切られていたら貼り付けない（打ち切った入力が後から入るのを防ぐ）
                     if discardIfAbandoned(generation) { return }
-                    let (streamResult, target) = await pasteOutput(output, screenshots: shots, generation: generation)
+                    let (streamResult, target) = await pasteOutput(
+                        output, raw: rawTranscript, screenshots: shots, generation: generation)
                     // 記号の自動削除で文が空になり画像も無い。何も貼っていないので Enter も集計もしない
                     if streamResult == .nothingToPaste { return }
                     // 貼れなかったときは結果をクリップボードに残してある（通知は pasteOutput が出す）。
@@ -2264,6 +2269,8 @@ final class AppController: ObservableObject {
             let shots = await settledScreenshots(
                 context.screenshots, generation: generation, backend: transcriber.backend)
             if discardIfAbandoned(generation) { return }
+            // 履歴に残す認識の原文（`[画像N]` の印を入れる前・クライアント整形などの前）
+            let rawTranscript = text
             if let shots { text = shots.insertMarkers(into: text) }
 
             // 4. テキスト貼り付け（+ ダブルタップ時は Enter 自動送信）
@@ -2303,7 +2310,8 @@ final class AppController: ObservableObject {
             timelines[generation]?.translateMs = restTranslateMs
             // 整形・翻訳を待っている間に打ち切られていたら貼り付けない（打ち切った入力が後から入るのを防ぐ）
             if discardIfAbandoned(generation) { return }
-            let (restResult, target) = await pasteOutput(output, screenshots: shots, generation: generation)
+            let (restResult, target) = await pasteOutput(
+                output, raw: rawTranscript, screenshots: shots, generation: generation)
             // 記号の自動削除で文が空になり画像も無い。何も貼っていないので Enter も集計もしない
             if restResult == .nothingToPaste { return }
             let pasted = restResult == .pasted

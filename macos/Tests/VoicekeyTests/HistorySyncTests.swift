@@ -379,4 +379,31 @@ final class HistorySyncTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(
             atPath: dir.appendingPathComponent("sync_outbox.json").path))
     }
+    // 認識の原文（raw）は自端末の履歴だけに残し、同期サーバーへは送らない（送る形を変えない）
+    func testPostBodyDoesNotIncludeRaw() throws {
+        let dir = makeTempDir(); defer { try? FileManager.default.removeItem(at: dir) }
+        let history = HistoryStore(directory: dir)
+        let bodies = LockedBox<[[String: Any]]>([])
+        HistorySyncURLProtocol.setHandler { request in
+            if request.httpMethod == "POST" {
+                let json = try JSONSerialization.jsonObject(with: requestBody(request)) as! [String: Any]
+                bodies.withValue { $0.append(json) }
+                return (200, Data(#"{"accepted":1,"received_at":"2027-01-15T08:01:40.000Z"}"#.utf8))
+            }
+            return (200, Data(#"{"items":[]}"#.utf8))
+        }
+        let sync = makeSync(directory: dir, history: history); defer { sync.shutdown() }
+        apply(sync)
+
+        var item = makeItem(text: "voicekey です")
+        item.raw = "ボイスキーです"
+        sync.enqueue(item)
+        sync.waitForIdleForTesting()
+        sync.runCycleForTesting()
+
+        let sent = (bodies.withValue { $0[0] }["items"] as! [[String: Any]])[0]
+        XCTAssertEqual(Set(sent.keys), ["id", "text", "date", "device", "app_name", "characters"])
+        XCTAssertEqual(sent["text"] as? String, "voicekey です")
+        XCTAssertNil(sent["raw"])
+    }
 }

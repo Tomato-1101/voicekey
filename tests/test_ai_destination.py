@@ -31,7 +31,7 @@ class _FakeConfig:
 def _slot(backend: str = "groq", format_enabled: bool = True) -> HotkeySlot:
     return HotkeySlot(
         slot_id=1, hotkey="<f2>", hotkey_mode="hold", required_keys={"f2"},
-        backend=backend, api_model="m", api_prompt="", format_enabled=format_enabled, format_preset="standard",
+        backend=backend, api_model="m", api_prompt="", format_enabled=format_enabled,
         transcriber=mock.Mock(),
     )
 

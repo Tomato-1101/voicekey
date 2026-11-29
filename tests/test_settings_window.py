@@ -202,7 +202,7 @@ class TestUnassignedHotkeyPersists(_SettingsWindowTestBase):
 
 
 class TestEngineAndModelSelection(_SettingsWindowTestBase):
-    """スロットごとにエンジン・モデル・整え方を選べ、保存した値がそのまま読み直せる。"""
+    """スロットごとにエンジン・モデルを選べ、保存した値がそのまま読み直せる。"""
 
     def test_engine_choices_follow_catalog(self):
         from src.core import engines
@@ -211,7 +211,7 @@ class TestEngineAndModelSelection(_SettingsWindowTestBase):
         picker = win.page("slot1").engine_picker
         self.assertEqual([picker.itemData(i) for i in range(picker.count())], list(engines.SELECTABLE_IDS))
 
-    def test_loads_saved_engine_model_and_preset(self):
+    def test_loads_saved_engine_model_and_ignores_old_preset(self):
         cm = self._config({
             "language": "ja",
             # 移行済みの設定（移行前のファイルだと、旧既定だった scribe_v1 は scribe_v2 へ移される）
@@ -226,7 +226,8 @@ class TestEngineAndModelSelection(_SettingsWindowTestBase):
         slot1, slot2 = win.page("slot1"), win.page("slot2")
         self.assertEqual(slot1.engine_picker.currentData(), "elevenlabs")
         self.assertEqual(slot1.model_picker.currentData(), "scribe_v1")
-        self.assertEqual(slot1.preset_picker.currentData(), "bullets")
+        # 旧版の「整え方」（format_preset）が残っていても読めて、画面には出さない（2026-11-29 廃止）
+        self.assertFalse(hasattr(slot1, "preset_picker"))
         # 外したエンジン（Deepgram）は Soniox とその既定モデルで表示する
         self.assertEqual(slot2.engine_picker.currentData(), "soniox")
         self.assertEqual(slot2.model_picker.currentData(), "stt-rt-v5")
@@ -245,12 +246,10 @@ class TestEngineAndModelSelection(_SettingsWindowTestBase):
         page = win.page("slot2")
         page.engine_picker.setCurrentIndex(page.engine_picker.findData("elevenlabs"))
         page.model_picker.setCurrentIndex(page.model_picker.findData("scribe_v1"))
-        page.preset_picker.setCurrentIndex(page.preset_picker.findData("clean"))
 
         slot = self._reloaded(cm).get("hotkey2")
         self.assertEqual(slot["backend"], "elevenlabs")
         self.assertEqual(slot["api_model"], "scribe_v1")
-        self.assertEqual(slot["format_preset"], "clean")
 
     def test_api_key_fields_cover_every_engine(self):
         from src.core import engines

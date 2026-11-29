@@ -2,6 +2,38 @@
 
 voicekeyの変更履歴を記録するファイルです。
 
+## [Unreleased] - 2026-11-29
+
+### Added（Mac・Windows）
+- **ユーザー辞書の取り込み**（設定 › 辞書）。1 行 1 件「聞き取られた表記 → 直したい表記」の文を貼るか、テキストファイルから読む。
+  AI の答えをそのまま貼れるよう、区切り（`→` `->` `=>` `⇒` タブ）・箇条書きの記号と番号・囲みの記号・2 列の Markdown 表を読み、
+  `#` 行・空行・コードフェンス・書式の見本行は読み飛ばす。取り込む前に候補を一覧で確かめられる
+  （新規／上書き／登録済み／変換元と変換先が同じ。2 文字以下の変換元は別の言葉を巻き込みやすいので既定でチェックを外す）。
+- **辞書の書き出し**（コピー／ファイルに保存）。取り込みと同じ書式なので、別の PC へそのまま移せる。
+- **「AI に提案をもらう」**。音声入力の履歴と今の辞書を 1 つの依頼文にしてクリップボードへコピーする（上限 30,000 文字・新しい順）。
+  Claude や ChatGPT に貼ると、よくある聞き間違いを取り込みの書式で返してくれる。アプリからは AI を呼ばない（送り先は利用者が選ぶ）。
+- 履歴に、整形・辞書の置き換え・翻訳をする前の文字起こし（`raw`）を残す。上の依頼文で「認識」と「入力」を並べて見せるため。
+  入力された文と同じなら保存しない。端末の中だけに置き、履歴同期には送らない。画面にも出さない。
+- Mac: `voicekey://dictionary-import?path=<URL エンコードした絶対パス>` で、ファイルの中身を入れた取り込み画面を開く
+  （AI エージェントから辞書へ入れるための入口。自動では取り込まず、本人が候補を見てボタンを押す）。Windows は `settings.yaml` の `replacements` を直接書けばすぐ反映される。
+
+### Changed（Mac・Windows）
+- **整形の指示（プロンプト）を 1 本にまとめ、中身を詳しく書き直した**。言いよどみ・言い直しの整理、句読点と改行、数字と単位、
+  英語の製品名・コマンドの表記、質問や命令に答えない・内容を足さない・要約しない、を既定の指示に入れた。両 OS で一字一句同じ。
+  自分で書き換えた指示はそのまま使う。
+
+### Removed（Mac・Windows）
+- 整形の「整え方」4 種（標準／そのまま／すっきり／箇条書き）と、Mac のプロンプトのひな形メニュー。
+  `settings.yaml` に残った `format_preset` は読み飛ばす。
+
+### Technical Details
+- Mac: `Core/DictionaryImport.swift`・`Core/DictionarySuggestion.swift`・`UI/DictionaryImportSheet.swift` を追加、`Core/FormatPromptTemplates.swift` を削除。
+  `HistoryItem.raw`（任意）、`HistoryStore.add(_:raw:…)`、`AppController.pasteOutput(_:raw:…)`、`VoicekeyApp.handleURLEvent` に `DictionaryImportURL`。
+  `--ui-snapshot` に `--dictionary-import-sample`（取り込み画面を見本の文つきで撮る）。
+- Windows: `core/dictionary_import.py`・`core/dictionary_suggestion.py`・`ui/pages/dictionary_import_dialog.py` を追加。
+  `HotkeySlot.format_preset` と `text_formatter` の preset 引数を削除、`History.add(text, raw=None)`。
+- テスト: Mac `DictionaryImportTests`・`DictionarySuggestionTests`、Windows `test_dictionary_import`・`test_dictionary_import_ui`・`test_dictionary_suggestion`。
+
 ## [2.6.0] - 2026-11-23
 
 ### Fixed（Windows）

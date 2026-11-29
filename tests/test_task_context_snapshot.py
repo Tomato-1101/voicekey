@@ -52,7 +52,6 @@ def _slot(
         api_model=model,
         api_prompt="",
         format_enabled=format_enabled,
-        format_preset="standard",
         transcriber=transcriber,
     )
 

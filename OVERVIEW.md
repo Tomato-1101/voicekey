@@ -36,7 +36,7 @@ Mac はメニューバー常駐、Windows はタスクトレイ常駐。文字�
 |---|---|
 | 文字起こしの選択肢 | **Mac**: Soniox（ライブ・stt-rt-v5）/ OpenAI ライブ / OpenAI（gpt-transcribe）/ Microsoft MAI（MAI-Transcribe-2）/ ElevenLabs（scribe_v2・v1）/ Groq を**実名表示**＋ **ローカル（Apple）オンデバイス**（macOS 26+・キー不要）。新規インストールの既定は macOS 26+ なら両録音キーともローカル（Apple）、それ以前は録音キー 1 = Soniox / 2 = Groq。Deepgram は選択肢から外し、保存済みの Deepgram は Soniox へ自動移行。**Windows** もローカル（Apple）以外は同じ 6 種（`core/engines.py`）。既定は録音キー 1 = Soniox / 2 = Groq。保存済みの Deepgram は Soniox へ自動移行 |
 | モデル選択 | あり（フルコントロール）。**Mac** はエンジンとモデルを 1 つのポップアップで選ぶ（提供元の見出しの下にモデル。録音キー・字幕翻訳・翻訳して入力で共通の作り） |
-| テキスト整形（Groq） | トグルあり（録音キーごと）・モデル/プロンプト選択可。**Mac** のプロンプトは録音キー 1・2 共通の 1 つ（設定「プロンプト」ページ。正本は `autoFormatPrompt`）にし、整え方 4 種（標準/そのまま/すっきり/箇条書き）は指示文のひな形として選ぶ。既定はエンジン別（録音後に送るエンジン=ON / 録音しながら送るエンジン・ローカル=OFF）。貼り付け先が AI（Claude・ChatGPT・ターミナル等）なら録音開始時の前面アプリで判定して整形を省く（Mac・Windows 共通・既定 ON・一覧は Mac `Core/AIDestination.swift`）。Windows は画面でモデル/プロンプトを選ばず、整形モデルは `llm_catalog.RECOMMENDED_MODEL` |
+| テキスト整形（Groq） | トグルあり（録音キーごと）。指示（プロンプト）は両 OS とも録音キー共通の 1 本（設定「プロンプト」ページで書き換え可。既定の文は Mac `TextFormatter.defaultPrompt` と Win `DEFAULT_FORMAT_PROMPT` で一字一句同じ。整え方 4 種は 2026-11-29 に廃止）。既定はエンジン別（録音後に送るエンジン=ON / 録音しながら送るエンジン・ローカル=OFF）。貼り付け先が AI（Claude・ChatGPT・ターミナル等）なら録音開始時の前面アプリで判定して整形を省く（Mac・Windows 共通・既定 ON・一覧は Mac `Core/AIDestination.swift`）。Windows は画面でモデル/プロンプトを選ばず、整形モデルは `llm_catalog.RECOMMENDED_MODEL` |
 | API キー | 利用者が設定 › API キー で入力（アプリ専用 Keychain 項目）。読み順は **アプリ項目 → 環境変数 → 中央 Keychain（service = 変数名 / account = `shared`）**（`Keychain.resolve` の 1 か所）。**ログイン・課金・アクティベーションキーは無し**（サーバー往復ゼロ＝最速） |
 | personal 限定機能 | ライブ字幕 / ローカル（Apple）文字起こし / 翻訳して入力（いずれも Mac・macOS 26+） |
 
@@ -55,12 +55,12 @@ Mac はメニューバー常駐、Windows はタスクトレイ常駐。文字�
 | ハンズフリー録音 | 切替キーで開始・停止（録音中は HUD 表示） | ✅ | ✅ |
 | ダブルタップ Enter | ホットキーを素早く 2 回 → 貼り付け後に Enter（送信） | ✅ | ✅ |
 | テキスト整形 | 文字起こし後に Groq で整文（§3 参照・トグルで ON/OFF） | ✅ | ✅ |
-| ユーザー辞書（確定置換） | 貼り付け直前に from→to を機械置換（設定「辞書と数字」ページで編集・部分一致・ローカル処理＝遅延ゼロ） | ✅ | ✅ |
+| ユーザー辞書（確定置換） | 貼り付け直前に from→to を機械置換（設定「辞書と数字」ページで編集・部分一致・ローカル処理＝遅延ゼロ）。テキスト（1 行 1 件 `聞き取られた表記 → 直したい表記`）での取り込み・書き出しと、履歴＋辞書を依頼文にしてコピーする「AI に提案をもらう」付き（アプリからは AI を呼ばない）。Mac は `voicekey://dictionary-import?path=` で取り込み画面を開ける | ✅ | ✅ |
 | 数字変換 v2 | 貼付直前に漢数字→半角（全角半角化・裸数字列・位取り〔千二百三十四→1234〕・助数詞つき単独漢数字〔三時→3時〕）。決定的・純関数・冪等（LLM 不使用）。設定「辞書と数字」の「数字の書き方」で 2 トグル＋保護リスト編集（誤変換を防ぐ語・先頭アンカー照合） | ✅ | ✅ |
 | 記号の自動削除 | 貼付直前に「残す記号」以外の記号（！？「」（）… など 14 グループ）を消す。既定で残すのは 、。,. のみ。3.5・1,000・10:30・example.com・don't は保護。訳文・ライブ表示にも適用。設定「辞書と数字」の「記号」で編集（`SymbolFilter` / `symbol_filter.py`） | ✅ | ✅ |
 | VAD / 長文分割 / ストリーミング / 録音 HUD | 常時 ON 固定（§3） | ✅ | ✅ |
 | マイク自動検出 | 入力レベルの分散で使用マイクを推定 | ✅ | ✅ |
-| 履歴 | 直近の文字起こし結果を保持（両 OS とも既定 200 件〔設定で 50〜1000〕＋貼付先アプリ・日時のメタデータ、検索付き。Win のアプリ名は Win32 API の実行ファイル名＋FileDescription） | ✅ | ✅ |
+| 履歴 | 直近の文字起こし結果を保持（両 OS とも既定 200 件〔設定で 50〜1000〕＋貼付先アプリ・日時のメタデータ、検索付き。Win のアプリ名は Win32 API の実行ファイル名＋FileDescription）。整形・置き換え前の文字起こし（`raw`）も端末内にだけ残す（辞書の提案用・同期には送らない） | ✅ | ✅ |
 | ホーム画面 / ダッシュボード | 統計 3 カード（累計入力／節約できた時間／この期間）＋最近の履歴のダッシュボード。**Mac** は起動・再オープンで開くメインウィンドウのホーム面（アプリ別使用率・マイクテスト・ガイド再表示・サイドバーで同一ウィンドウ設定切替つき。再オープン時は最後の画面を復元）／**Win** は設定ウィンドウ先頭の「ホーム」ページ（アプリ別使用率は履歴のアプリ情報なしのため非対応）。詳細は CHANGELOG | ✅ | ✅ |
 | API の利用料金 | ホームに今日/今月/累計の推定料金（USD）・プロバイダー×モデル別内訳・直近 30 日推移（定価／実際に払った分の切替つき）、メニュー（Win はトレイ）に「今日の API 代」。10/2 以前はログ・統計から推定（`Core/ApiUsageBackfill.swift`）。単価表は `Core/ApiPricing.swift`、日次集計は `Core/ApiUsageStore.swift`（api-usage.json・数量のみ保存） | ✅ | ✅ |
 | クリップボード履歴 | コピーしたテキストを記録し、サイドノッチの履歴パネルに音声入力の履歴と並べて出す（すべて／音声入力／クリップボードの切替・パスワード管理アプリ等の印付きは記録しない・件数は設定で 50〜1000・既定 ON） | ✅ | ✅ |
@@ -96,6 +96,7 @@ Mac はメニューバー常駐、Windows はタスクトレイ常駐。文字�
 | 整形モデルの一覧 | `Core/LLMModelCatalog.swift` | `core/llm_catalog.py` |
 | 文字入力（貼り付け） | `Core/Paster.swift`（復元判定は `ClipboardRestorePolicy` / `CLI/PasteRestoreTestMode.swift` が `--paste-restore-test` で実動検証） | `core/input_handler.py`（判定は `decide_restore`） |
 | VAD / マイク自動検出 / 履歴 | `Core/VoiceActivity.swift` / `MicAutoDetector.swift` / `HistoryStore.swift` | `core/vad.py` / `mic_auto_detect.py` / `history.py` |
+| 辞書の取り込み・書き出し / AI への依頼文 | `Core/DictionaryImport.swift`（`voicekey://dictionary-import` の解釈も）/ `Core/DictionarySuggestion.swift` / `UI/DictionaryImportSheet.swift` | `core/dictionary_import.py` / `core/dictionary_suggestion.py` / `ui/pages/dictionary_import_dialog.py` |
 | 履歴同期（Mac ⇄ Windows） | `Core/HistorySync.swift` | `core/history_sync.py` |
 | クリップボード履歴 | `Core/ClipboardHistoryStore.swift`（changeCount のポーリング・clipboard-history.json） | `core/clipboard_history.py`（`QClipboard.dataChanged`・clipboard_history.json） |
 | 使用実績（統計・レベル） | `Core/StatsStore.swift` | `core/stats.py` |

@@ -129,7 +129,6 @@ class TestMigration(unittest.TestCase):
             self.assertEqual(mgr.config["hotkey1"]["api_model"], "scribe_v2")
             self.assertEqual(mgr.config["hotkey2"]["backend"], "groq")
             self.assertEqual(mgr.config["hotkey2"]["api_model"], "whisper-large-v3-turbo")
-            self.assertEqual(mgr.config["hotkey2"]["format_preset"], "standard")
             # 使わなくなった既定モデル表は消える
             self.assertNotIn("default_api_models", mgr.config)
             self.assertTrue(mgr.config["migrated_engine_catalog"])

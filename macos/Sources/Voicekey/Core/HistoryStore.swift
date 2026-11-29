@@ -25,6 +25,10 @@ struct HistoryItem: Codable, Identifiable, Equatable {
     let appBundleID: String?
     let appName: String?
     let characters: Int
+    /// 音声認識そのままの文（整形・数字の正規化・記号削除・辞書置換・翻訳の前）。
+    /// 「AI に提案をもらう」で聞き間違いを探す材料にする。`text` と同じなら持たない（nil＝キーごと保存しない）。
+    /// 画面には出さず、同期（HistorySync）にも送らない（`CloudItem.init(item:)` は写さない）
+    var raw: String? = nil
 }
 
 extension HistoryItem {
@@ -41,6 +45,8 @@ extension HistoryItem {
         // 旧データは文字数を持たないので text の文字数で補完する
         let decodedText = text
         characters = try c.decodeIfPresent(Int.self, forKey: .characters) ?? decodedText.count
+        // 旧データには無い（nil のまま）
+        raw = try c.decodeIfPresent(String.self, forKey: .raw)
     }
 }
 
@@ -137,11 +143,14 @@ final class HistoryStore: ObservableObject {
     }
 
     /// 履歴に 1 件追加する（空テキストは無視）。貼り付け先アプリのメタデータを付ける。
-    func add(_ text: String, appBundleID: String? = nil, appName: String? = nil) {
+    /// - Parameter raw: 音声認識そのままの文。`text` と同じ・空なら持たない
+    func add(_ text: String, raw: String? = nil, appBundleID: String? = nil, appName: String? = nil) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let keptRaw = (raw?.isEmpty ?? true) || raw == text ? nil : raw
         let item = HistoryItem(
             id: UUID(), text: text, date: Date(),
-            device: "mac", appBundleID: appBundleID, appName: appName, characters: text.count
+            device: "mac", appBundleID: appBundleID, appName: appName, characters: text.count,
+            raw: keptRaw
         )
         items.insert(item, at: 0)
         if items.count > limit {

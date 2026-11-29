@@ -4,8 +4,9 @@
 同じ画面を 2 回使う（slot_id で hotkey1 / hotkey2 を読み書きする）。並び・文言は Mac 版 SlotSettingsTab と同じ。
 変えた項目はその場で保存する（保存ボタンは無い）。
 
-Mac は「モデル」行を候補が 1 つのエンジンでは出さず、「整え方」を整形 OFF のときは出さないが、
+Mac は「モデル」行を候補が 1 つのエンジンでは出さないが、
 ここでは行を消すと下の行がずれるので、行は残して選べないようにする。
+「整え方」（ひな形 4 種）の行は 2026-11-29 に廃止した（整形の指示は 1 本だけ。保存済みの format_preset は無視する）。
 """
 
 from typing import Optional
@@ -13,7 +14,7 @@ from typing import Optional
 from PySide6.QtWidgets import QWidget
 
 from ...config import HotkeyMode
-from ...core import engines, text_formatter
+from ...core import engines
 from ..components import CapsuleButton, Picker, Segmented, SettingRow, Switch
 from .context import PageContext
 from .widgets import HotkeyInput, SettingsPage, add_row_message, trailing_box
@@ -31,10 +32,9 @@ TITLES = {1: "録音キー 1（メイン）", 2: "録音キー 2（サブ）"}
 
 _DUPLICATE_WARNING = "もう一方の録音キーと同じキーです。どちらかを変えてください"
 
-# 選んだエンジン・整え方の説明が最長のときに収まる行数（文が変わっても下の行がずれないように固定）。
+# 選んだエンジンの説明が最長のときに収まる行数（文が変わっても下の行がずれないように固定）。
 # 窓をいちばん狭く（760 幅）しても、Microsoft MAI 以外は省略されない行数（MAI は末尾を省略し全文はツールチップ）
 _CAPTION_LINES = 5
-_PRESET_CAPTION_LINES = 3
 
 
 class SlotPage(SettingsPage):
@@ -44,7 +44,7 @@ class SlotPage(SettingsPage):
     Attributes:
         slot_id: 1 または 2
         hotkey_input / unassign_button / mode_segmented / engine_picker / model_picker /
-        format_switch / preset_picker: 各行の操作部品
+        format_switch: 各行の操作部品
     """
 
     def __init__(self, ctx: PageContext, slot_id: int, parent: Optional[QWidget] = None) -> None:
@@ -91,12 +91,6 @@ class SlotPage(SettingsPage):
         shaping = self.add_group()
         self.format_switch = Switch()
         shaping.add_row(SettingRow("文章を自動で整える", trailing=self.format_switch))
-        self.preset_picker = Picker()
-        for preset in text_formatter.FORMAT_PRESETS:
-            self.preset_picker.addItem(preset.name, preset.id)
-        preset_row = SettingRow("整え方", trailing=self.preset_picker)
-        self.preset_caption = add_row_message(preset_row, lines=_PRESET_CAPTION_LINES)
-        shaping.add_row(preset_row)
         self.finish()
 
         self.load()
@@ -107,7 +101,6 @@ class SlotPage(SettingsPage):
         self.engine_picker.currentIndexChanged.connect(self._on_engine_changed)
         self.model_picker.currentIndexChanged.connect(self._on_model_changed)
         self.format_switch.toggled.connect(self._on_format_toggled)
-        self.preset_picker.currentIndexChanged.connect(self._on_preset_changed)
 
     # ----- 読み込み -----
 
@@ -138,12 +131,9 @@ class SlotPage(SettingsPage):
             self.model_message.show_message("")
 
             self.format_switch.setChecked(bool(slot.get("format_enabled", False)))
-            preset = text_formatter.normalize_preset(slot.get("format_preset"))
-            self.preset_picker.setCurrentIndex(self.preset_picker.findData(preset))
         finally:
             self._loading = False
         self._show_engine_caption()
-        self._show_preset_caption()
         self._update_states()
 
     def refresh(self) -> None:
@@ -182,20 +172,10 @@ class SlotPage(SettingsPage):
         # 省略表示（elidedText）は改行を扱えないので、続けた 1 段落にして折り返しに任せる
         self.engine_caption.show_message(caption.replace("\n", ""))
 
-    def _show_preset_caption(self) -> None:
-        """選んだ整え方の説明を出す。"""
-        preset_id = self.preset_picker.currentData()
-        for preset in text_formatter.FORMAT_PRESETS:
-            if preset.id == preset_id:
-                self.preset_caption.show_message(preset.description)
-                return
-        self.preset_caption.show_message("")
-
     def _update_states(self) -> None:
-        """割り当ての有無・整形の ON/OFF・重なりの警告を表示に反映する。"""
+        """割り当ての有無・重なりの警告を表示に反映する。"""
         value = self.hotkey_input.value()
         self.unassign_button.setEnabled(bool(value))
-        self.preset_picker.setEnabled(self.format_switch.isChecked())
         other = (self.ctx.get(self._other_key, {}) or {}).get("hotkey", "")
         if value and value == other:
             self.duplicate_message.show_message("⚠ " + _DUPLICATE_WARNING, "warn")
@@ -239,11 +219,4 @@ class SlotPage(SettingsPage):
     def _on_format_toggled(self, checked: bool) -> None:
         if self._loading:
             return
-        self._update_states()
         self._save({"format_enabled": checked})
-
-    def _on_preset_changed(self, _index: int) -> None:
-        if self._loading:
-            return
-        self._show_preset_caption()
-        self._save({"format_preset": self.preset_picker.currentData()})

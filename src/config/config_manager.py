@@ -268,7 +268,7 @@ class ConfigManager:
     @staticmethod
     def _normalize_engines(config: Dict[str, Any]) -> None:
         """
-        エンジン・モデル・整え方・整形モデルを、いま選べる値へ読み替える（破壊的更新）。
+        エンジン・モデル・整形モデルを、いま選べる値へ読み替える（破壊的更新）。
 
         毎回の読み込みで通す。読み替え後の値は読み替えの対象にならないので、何度通しても
         結果は変わらない:
@@ -282,7 +282,7 @@ class ConfigManager:
         Args:
             config: 対象の設定辞書（その場で書き換える）
         """
-        from ..core import engines, llm_catalog, text_formatter
+        from ..core import engines, llm_catalog
 
         first_time = not config.get("migrated_engine_catalog")
         for slot_key in ("hotkey1", "hotkey2"):
@@ -299,7 +299,6 @@ class ConfigManager:
                 slot["api_model"] = engines.normalize_model(engine_id, slot.get("api_model"))
             if first_time and slot["api_model"] == _OLD_DEFAULT_MODELS.get(engine_id):
                 slot["api_model"] = engines.engine(engine_id).default_model
-            slot["format_preset"] = text_formatter.normalize_preset(slot.get("format_preset"))
 
         config["format_model"] = llm_catalog.normalize_model(config.get("format_model"))
         # 旧版が書いていたエンジン別の既定モデル表は使わなくなった（既定はカタログが持つ）

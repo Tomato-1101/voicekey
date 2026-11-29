@@ -7,6 +7,9 @@ Mac の HistoryStore.limit と同じ）、
 アプリを再起動しても残るよう settings.yaml と同じディレクトリに JSON で保存する。
 各エントリには Mac と履歴を共有する history_sync 用に id（uuid4 hex）と
 device（"windows"）を持たせる（本モジュール自体は通信を一切行わない）。
+任意の項目 raw に、音声認識そのままの文（整形・数字の正規化・記号削除・辞書置換・翻訳の前）を残す。
+辞書の「AI に提案をもらう」で聞き間違いを見つけるためのもので、画面にも同期にも出さない。
+最終テキストと同じなら保存しない（ファイルを無駄に太らせない）。
 """
 
 import json
@@ -47,6 +50,7 @@ class HistoryStore:
     Attributes:
         _items: 履歴エントリのリスト（新しい順）。各要素は
             {"id": uuid4 hex, "text": str, "date": ISO 8601 str, "device": "windows"}
+            と、text と違うときだけ "raw": 音声認識そのままの文
     """
 
     def __init__(
@@ -72,12 +76,13 @@ class HistoryStore:
         self._limit = max(0, int(limit))
         self._items: List[Dict[str, str]] = self._load()
 
-    def add(self, text: str) -> None:
+    def add(self, text: str, raw: Optional[str] = None) -> None:
         """
         履歴に 1 件追加して保存する（空テキストは無視）。
 
         Args:
             text: 貼り付けたテキスト
+            raw: 音声認識そのままの文（整形・置換などの前）。text と同じ・空・不明なら残さない
         """
         if not text or not text.strip():
             return
@@ -87,6 +92,8 @@ class HistoryStore:
             "date": datetime.now().astimezone().isoformat(timespec="seconds"),
             "device": "windows",
         }
+        if raw and raw.strip() and raw != text:
+            entry["raw"] = raw
         with self._lock:
             self._items.insert(0, entry)
             del self._items[self._limit:]
@@ -123,7 +130,7 @@ class HistoryStore:
         履歴のコピーを取得する（新しい順）。
 
         Returns:
-            {"id", "text", "date", "device"} 辞書のリスト
+            {"id", "text", "date", "device"}（と任意の "raw"）辞書のリスト
         """
         with self._lock:
             return [dict(entry) for entry in self._items]
@@ -138,25 +145,35 @@ class HistoryStore:
         """保存済みの履歴を読み込む。壊れていれば空で開始する（クラッシュさせない）。
 
         history_sync 導入前（id/device が無い）の旧ファイルも読めるよう、
-        欠けていれば id は新規採番、device は "windows" を補う。
+        欠けていれば id は新規採番、device は "windows" を補う。raw は持っている件だけ残す
+        （raw 導入前のファイルはそのまま読める）。
         """
         try:
             if self._path.exists():
                 data = json.loads(self._path.read_text(encoding="utf-8"))
                 if isinstance(data, list):
                     return [
-                        {
-                            "id": str(e.get("id") or uuid.uuid4().hex),
-                            "text": str(e.get("text", "")),
-                            "date": str(e.get("date", "")),
-                            "device": str(e.get("device") or "windows"),
-                        }
+                        self._normalize_entry(e)
                         for e in data
                         if isinstance(e, dict) and str(e.get("text", "")).strip()
                     ][: self._limit]
         except Exception as e:
             logger.warning(f"履歴の読み込みに失敗（空で開始します）: {e}")
         return []
+
+    @staticmethod
+    def _normalize_entry(e: dict) -> Dict[str, str]:
+        """保存されていた 1 件を、いまの形（id / text / date / device と任意の raw）にそろえる。"""
+        entry = {
+            "id": str(e.get("id") or uuid.uuid4().hex),
+            "text": str(e.get("text", "")),
+            "date": str(e.get("date", "")),
+            "device": str(e.get("device") or "windows"),
+        }
+        raw = e.get("raw")
+        if isinstance(raw, str) and raw.strip() and raw != entry["text"]:
+            entry["raw"] = raw
+        return entry
 
     def _save(self) -> None:
         """履歴をファイルに保存する（_lock 保持中に呼ぶこと）。"""

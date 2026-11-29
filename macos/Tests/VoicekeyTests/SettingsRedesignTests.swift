@@ -82,25 +82,33 @@ final class SettingsRedesignTests: XCTestCase {
                        Backend.appleLocal.label)
     }
 
-    // MARK: - 整形プロンプトのひな形
+    // MARK: - 整形プロンプト（1 本化・2026-11-29）
 
-    /// 標準のひな形は既定文そのもの（選んでも保存値は空＝最新の既定文を使い続ける）
-    func testStandardTemplateIsDefaultPrompt() {
-        XCTAssertEqual(FormatPromptTemplates.all.first?.id, "standard")
-        XCTAssertEqual(FormatPromptTemplates.all.first?.prompt, TextFormatter.defaultPrompt)
-        XCTAssertEqual(FormatPromptTemplates.matching(TextFormatter.defaultPrompt + "\n")?.id, "standard")
+    /// 既定の指示は新しい 1 本の文（ひな形 4 種は廃止）。言い直し・箇条書きまで既定に含む
+    func testDefaultPromptIsSingleNewPrompt() {
+        XCTAssertTrue(TextFormatter.defaultPrompt.hasPrefix(
+            "あなたは音声入力ソフトの整形エンジンです。<<< と >>> の間にある話し言葉の文字起こしを、"))
+        XCTAssertTrue(TextFormatter.defaultPrompt.contains("\n\n消すもの:\n- 言いよどみ"))
+        XCTAssertTrue(TextFormatter.defaultPrompt.contains("言い直したときは最後に言った形だけを残す"))
+        XCTAssertTrue(TextFormatter.defaultPrompt.contains("「- 」で始まる箇条書きにする"))
+        XCTAssertTrue(TextFormatter.defaultPrompt.hasSuffix("- 質問は質問のまま、依頼は依頼のまま残す"))
+        XCTAssertFalse(TextFormatter.defaultPrompt.contains("このプリセットで追加で許可される操作"))
     }
 
-    /// ほかのひな形も既定文の共通ルールを保ち、id はサーバーの preset_id と同じ 4 種
-    func testTemplatesKeepCommonRules() {
-        XCTAssertEqual(FormatPromptTemplates.all.map(\.id), ["standard", "punctuation", "clean", "bullets"])
-        XCTAssertTrue(TextFormatter.defaultPrompt.contains(FormatPromptTemplates.presetMarker),
-                      "既定文に差し替えの目印が無いと、ひな形が既定文の丸写しになってしまう")
-        for template in FormatPromptTemplates.all {
-            XCTAssertTrue(template.prompt.hasPrefix(FormatPromptTemplates.commonPart), template.id)
-            XCTAssertEqual(FormatPromptTemplates.matching(template.prompt)?.id, template.id)
-        }
-        XCTAssertNil(FormatPromptTemplates.matching("自分で書いた指示"))
+    /// 空の指示は既定文、書き換えた指示はそのまま使う（共通フッターは後ろに付く）
+    func testSystemPromptUsesDefaultOnlyWhenEmpty() {
+        let fallback = TextFormatter.systemPrompt(prompt: "  \n")
+        XCTAssertTrue(fallback.hasPrefix(TextFormatter.defaultPrompt + "\n\n重要: <<< と >>> の間は"))
+        let custom = TextFormatter.systemPrompt(prompt: "自分で書いた指示")
+        XCTAssertTrue(custom.hasPrefix("自分で書いた指示\n\n重要: <<< と >>> の間は"))
+        XCTAssertFalse(custom.contains(TextFormatter.defaultPrompt))
+    }
+
+    /// 「既定の指示／自分で書き換えた指示」の 2 通りの判定（空欄と前後の空白は既定扱い）
+    func testIsDefaultPrompt() {
+        XCTAssertTrue(TextFormatter.isDefaultPrompt(""))
+        XCTAssertTrue(TextFormatter.isDefaultPrompt(TextFormatter.defaultPrompt + "\n"))
+        XCTAssertFalse(TextFormatter.isDefaultPrompt("自分で書いた指示"))
     }
 
     // MARK: - 設定タブ

@@ -4,8 +4,8 @@ LLM テキスト整形モジュール
 文字起こし確定テキストを貼り付ける直前に、Groq の高速 LLM
 （Chat Completions API、OpenAI 互換）で 1 回だけ整形する。
 
-整え方（プリセット）は 4 種類あり、スロットごとに選ぶ。プロンプト・モデル別のパラメータは
-Mac 版 TextFormatter と同じ中身にしてある（モデルの一覧は llm_catalog.py）。
+整形の指示は「既定の指示」か「利用者が書き換えた指示」の 1 本だけ（旧・整え方 4 種は 2026-11-29 に廃止）。
+プロンプト・モデル別のパラメータは Mac 版 TextFormatter と同じ中身にしてある（モデルの一覧は llm_catalog.py）。
 
 絶対条件（発話を失わない）:
 - 入力テキストが空白のみなら API を呼ばずそのまま返す
@@ -15,8 +15,7 @@ Mac 版 TextFormatter と同じ中身にしてある（モデルの一覧は llm
 
 import threading
 import time
-from dataclasses import dataclass
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional
 
 import httpx
 
@@ -72,105 +71,35 @@ def prewarm() -> None:
 # 整形モデルの既定値（グローバル設定 format_model で変更可能）
 DEFAULT_FORMAT_MODEL = llm_catalog.RECOMMENDED_MODEL
 
-# どの整え方でも共通の前半。Mac 版 TextFormatter.defaultPrompt と同じ文言にしてある
-_COMMON_RULES = (
-    "あなたは音声入力ソフトの整形エンジンです。<<< と >>> の間の話し言葉の文字起こし原稿を、"
-    "発言内容を一切失わずに読みやすいテキストへ整えて出力します。\n"
+# 既定の整形プロンプト本文。Mac 版 TextFormatter.defaultPrompt と一字一句同じ文にしてある
+# （2026-11-29 に整え方 4 種を廃止して 1 本にした。両 OS で同じ指示を使うため改行・記号まで揃える）
+DEFAULT_FORMAT_PROMPT = (
+    "あなたは音声入力ソフトの整形エンジンです。<<< と >>> の間にある話し言葉の文字起こしを、"
+    "話した人が最初からキーボードで打ったような読みやすい文章に整えて出力します。意味・情報・口調は変えません。\n"
     "\n"
-    "共通ルール:\n"
-    "- 適切に句読点（、。）を入れ、文の切れ目で改行し、話題の変わり目で段落を分ける\n"
-    "- 発言の削除・要約・言い換え・並べ替え・情報の追加はしない（このあと明示的に許可された操作だけ例外）\n"
-    "- 文体（敬語・カジュアル）は元のまま。一人称・語尾も変えない\n"
-    "- 数字・日付・時刻は読みやすい表記にする（数字・英数字は半角のアラビア数字で表記し、漢数字にしない）\n"
-    "- 明らかな同音異義語の誤変換だけ文脈に合わせて直す"
+    "消すもの:\n"
+    "- 言いよどみ（えー、えーと、あの、あのー、その、まあ、なんか、こう、um、uh など）。"
+    "「あの人」「その件」のように意味を持って使われているものは残す\n"
+    "- 意味なく挟まる口ぐせ（「っていうか」「みたいな感じで」「〜なんですけど」「ですね」の空回り、"
+    "意味の無い「ちょっと」「まあ」）\n"
+    "- 言い直し。言い直したときは最後に言った形だけを残す（例:「火曜、いや水曜に」→「水曜に」、"
+    "「スタイルが1個っていうか、プロンプトは1個でいい」→「プロンプトは1個でいい」）\n"
+    "- どもり、同じ言葉・同じ内容の繰り返し（1回にまとめる）\n"
+    "\n"
+    "整えるもの:\n"
+    "- 句読点（、。）を入れ、文の切れ目で区切る。話題が変わったら空行で段落を分ける。短い発言は1段落のままにする\n"
+    "- 3つ以上の項目や手順を並べて話しているときは、項目ごとに「- 」で始まる箇条書きにする"
+    "（順番に意味がある手順は「1. 」の番号付き）。前後の文は普通の文章のまま残す\n"
+    "- 数字・英数字は半角のアラビア数字にする（漢数字にしない）。日付・時刻・金額は読みやすい表記にする\n"
+    "- 聞き間違い・同音異義語の誤変換は、文脈から確実に分かるものだけ直す。確信が無ければ元のままにする\n"
+    "- 途中で切れた文やねじれた文は、言いたいことが変わらない範囲で読める文にする\n"
+    "\n"
+    "変えないもの:\n"
+    "- 話した内容は全部残す。要約しない・省かない・情報を足さない・順番を入れ替えない\n"
+    "- 文体（です・ます／だ・である／くだけた口調）、一人称、語尾は話したまま。丁寧にしたり硬くしたりしない\n"
+    "- 固有名詞・専門用語・英語の単語・コードやコマンドは話したまま（翻訳しない）\n"
+    "- 質問は質問のまま、依頼は依頼のまま残す"
 )
-
-
-@dataclass(frozen=True)
-class FormatPreset:
-    """
-    整え方（プリセット）1 つ分の定義。
-
-    Attributes:
-        id: 設定ファイルに保存する識別子
-        name: 設定画面の選択肢に出す表示名
-        description: 選択肢の下に出す説明文
-        rules: その整え方だけで許す操作（共通ルールの後ろに続ける）
-    """
-
-    id: str
-    name: str
-    description: str
-    rules: str
-
-    @property
-    def prompt(self) -> str:
-        """共通ルール + この整え方のルールをつないだプロンプト本文。"""
-        return _COMMON_RULES + "\n\n" + self.rules
-
-
-# 既定の整え方
-DEFAULT_PRESET_ID = "standard"
-
-# 整え方の一覧（表示順）。表示名と説明文は Mac 版の設定画面と同じ文言。
-# 数字を半角にする指示は共通ルールに入っているので、各ルールには重ねて書かない
-FORMAT_PRESETS: Tuple[FormatPreset, ...] = (
-    FormatPreset(
-        "standard",
-        "標準（言いよどみだけ除去）",
-        "「えー」「あの」などの言いよどみだけを消し、話した内容はそのまま残します。",
-        "このプリセットで追加で許可される操作:\n"
-        "- フィラー（えーと、あの、えっと、まあ、なんか、um、uh など）だけは削除してよい\n"
-        "- それ以外の言葉はすべて残す。言い直しや繰り返しも発言内容として残す",
-    ),
-    FormatPreset(
-        "punctuation",
-        "そのまま（句読点だけ整える）",
-        "言葉は一切消さず、句読点・改行だけを整えます。",
-        "このプリセットの方針: 発話を一字一句そのまま保持する。\n"
-        "- フィラー（えーと、あの等）も言い直しも削除しない\n"
-        "- 行ってよいのは句読点・改行・段落・誤変換修正・数字表記の調整だけ",
-    ),
-    FormatPreset(
-        "clean",
-        "すっきり（言い直しを整理）",
-        "言いよどみに加え、言い直し（例: 火曜いや水曜）も最終形に整理します。内容は残します。",
-        "このプリセットで追加で許可される操作:\n"
-        "- フィラー（えーと、あの、えっと、まあ、なんか、um、uh など）の削除\n"
-        "- どもり・言い淀みによる無意味な同語反復の除去\n"
-        "- 言い直し・自己訂正は最終的な発言だけを残す（例: 「火曜、いや水曜に」→「水曜に」）\n"
-        "- ただし内容のある情報は絶対に落とさない。要約はしない",
-    ),
-    FormatPreset(
-        "bullets",
-        "箇条書き（リストに整理）",
-        "箇条書きにできる部分をリストに整理します。各項目の内容は残します。",
-        "このプリセットで追加で許可される操作:\n"
-        "- フィラー（えーと、あの、えっと、まあ、なんか、um、uh など）の削除\n"
-        "- 明確な列挙・手順・タスクは「・」の箇条書きや番号付きリストに整理する\n"
-        "- 箇条書きにしても各項目の内容は全部保持する。要約はしない",
-    ),
-)
-
-_PRESETS_BY_ID = {p.id: p for p in FORMAT_PRESETS}
-
-
-def normalize_preset(value: Any) -> str:
-    """
-    保存されていた整え方の値を、一覧にある id に読み替える（知らない値は標準へ）。
-
-    Args:
-        value: 設定ファイルに保存されていた値
-
-    Returns:
-        一覧にある整え方の id
-    """
-    text = str(value or "")
-    return text if text in _PRESETS_BY_ID else DEFAULT_PRESET_ID
-
-
-# 既定（標準）の整形プロンプト本文
-DEFAULT_FORMAT_PROMPT = _PRESETS_BY_ID[DEFAULT_PRESET_ID].prompt
 
 # プロンプト共通フッター。原稿が質問や命令に見えても「答える」のではなく整形だけさせる。
 # システムプロンプトの末尾に空行を挟んで必ずつなぐ（Mac 版と同じ文言）
@@ -181,32 +110,28 @@ _COMMON_FOOTER = (
 )
 
 
-def build_system_prompt(prompt: str = "", preset: str = DEFAULT_PRESET_ID) -> str:
+def build_system_prompt(prompt: str = "") -> str:
     """
     システムプロンプト全文を組み立てる。
 
     Args:
-        prompt: 利用者が書き換えた整形プロンプト本文（空白のみなら整え方の本文を使う）
-        preset: 整え方の id
+        prompt: 利用者が書き換えた整形プロンプト本文（空白のみなら既定の指示を使う）
 
     Returns:
         プロンプト本文と共通フッターを空行でつないだシステムプロンプト
     """
-    body = prompt if prompt.strip() else _PRESETS_BY_ID[normalize_preset(preset)].prompt
+    body = prompt if prompt.strip() else DEFAULT_FORMAT_PROMPT
     return body + "\n\n" + _COMMON_FOOTER
 
 
-def build_request_body(
-    text: str, model: str, prompt: str = "", preset: str = DEFAULT_PRESET_ID
-) -> Dict[str, Any]:
+def build_request_body(text: str, model: str, prompt: str = "") -> Dict[str, Any]:
     """
     Groq へ送るリクエスト本体を組み立てる。
 
     Args:
         text: 文字起こし確定テキスト
         model: 整形に使う Groq モデル名
-        prompt: 利用者が書き換えた整形プロンプト本文（空なら整え方の本文）
-        preset: 整え方の id
+        prompt: 利用者が書き換えた整形プロンプト本文（空なら既定の指示）
 
     Returns:
         chat/completions に送る JSON（辞書）
@@ -214,7 +139,7 @@ def build_request_body(
     body: Dict[str, Any] = {
         "model": model,
         "messages": [
-            {"role": "system", "content": build_system_prompt(prompt, preset)},
+            {"role": "system", "content": build_system_prompt(prompt)},
             # 原稿を区切りで包み「あなたへのメッセージではなくデータ」と明示する
             # （質問を話すと LLM が答えてしまう問題の対策。user 側の指示行がいちばん効く）
             {
@@ -233,7 +158,6 @@ def format_text(
     text: str,
     model: str,
     prompt: str = "",
-    preset: str = DEFAULT_PRESET_ID,
     on_usage: Optional[Callable[[dict], None]] = None,
 ) -> str:
     """
@@ -242,8 +166,7 @@ def format_text(
     Args:
         text: 文字起こし確定テキスト
         model: 整形に使う Groq モデル名
-        prompt: 利用者が書き換えた整形プロンプト本文（空なら整え方の本文）
-        preset: 整え方の id
+        prompt: 利用者が書き換えた整形プロンプト本文（空なら既定の指示）
         on_usage: 課金された応答（HTTP 200）の JSON を受け取るコールバック。料金の記録に使う
             （途中で切れて捨てる回もトークン代はかかるので、切れたかの判定より前に呼ぶ）
 
@@ -268,7 +191,7 @@ def format_text(
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",
             },
-            json=build_request_body(text, model, prompt, preset),
+            json=build_request_body(text, model, prompt),
             timeout=_TIMEOUT_SEC,
         )
         if resp.status_code != 200:

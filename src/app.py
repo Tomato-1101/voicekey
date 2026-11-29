@@ -166,7 +166,6 @@ class HotkeySlot:
         api_model: API モデル名
         api_prompt: API プロンプト
         format_enabled: 貼り付け前に LLM テキスト整形を行うか
-        format_preset: 整え方（text_formatter.FORMAT_PRESETS の id）
         transcriber: このスロット用のトランスクライバ（録音後にまとめて送る経路・退避先）
     """
     slot_id: int
@@ -177,7 +176,6 @@ class HotkeySlot:
     api_model: str
     api_prompt: str
     format_enabled: bool
-    format_preset: str
     transcriber: ApiTranscriber
 
 
@@ -617,7 +615,6 @@ class VoicekeyApp(QObject):
                 api_model=model,
                 api_prompt=prompt,
                 format_enabled=bool(cfg.get("format_enabled", False)),
-                format_preset=text_formatter.normalize_preset(cfg.get("format_preset")),
                 transcriber=transcriber,
             )
             logger.info(f"ホットキー{slot_id}: {hotkey} ({mode}) -> {backend}/{model}")
@@ -1380,9 +1377,11 @@ class VoicekeyApp(QObject):
                 timeline.stt_ms = (timeline.finalized_at - stt_start) * 1000
                 total_ms = (time.perf_counter() - task.timestamp) * 1000
                 logger.info(f"ストリーミング確定: {len(streamed)} 文字 ({total_ms:.0f}ms)")
+                # 認識そのままの文を履歴の raw に残すため、整形の前に控えておく
+                raw = streamed
                 # 貼り付け前の LLM テキスト整形（失敗時は原文のまま）
                 streamed = self._maybe_format(streamed, ctx, run)
-                self._insert_and_enter(streamed, task.auto_enter, ctx, run)
+                self._insert_and_enter(streamed, task.auto_enter, ctx, run, raw=raw)
                 # 実績を集計（貼り付けの後に行うので遅延に影響しない）
                 self._record_stats(streamed, task.audio_data, ctx.target_app)
                 return
@@ -1483,11 +1482,13 @@ class VoicekeyApp(QObject):
             f"文字起こし完了: 音声 {duration:.1f}s → {len(text)} 文字 ({total_ms:.0f}ms)"
         )
 
+        # 認識そのままの文を履歴の raw に残すため、整形の前に控えておく
+        raw = text
         # 貼り付け前の LLM テキスト整形（スロットで有効な場合のみ・失敗時は原文）
         text = self._maybe_format(text, ctx, run)
 
         # テキスト挿入（ワーカースレッド上で実行し UI スレッドを塞がない）
-        self._insert_and_enter(text, task.auto_enter, ctx, run)
+        self._insert_and_enter(text, task.auto_enter, ctx, run, raw=raw)
         # ライブ接続がエラー・切断で壊れ、送り直しでも全文を取り戻せなかったときは、入ったのが
         # 途中までだと知らせる（Mac と同じ）。待ち時間切れは確定待ちが長引いただけなので知らせない。
         # 貼り付け自体が失敗した回は、その通知を優先する
@@ -1575,7 +1576,6 @@ class VoicekeyApp(QObject):
             text,
             ctx.format_model,
             prompt=ctx.format_auto_prompt,
-            preset=ctx.slot.format_preset,
             on_usage=on_usage,
         )
         if run is not None:
@@ -1753,6 +1753,7 @@ class VoicekeyApp(QObject):
         auto_enter: bool,
         ctx: Optional[TaskContext] = None,
         run: Optional[_TaskRun] = None,
+        raw: Optional[str] = None,
     ) -> None:
         """テキストを貼り付け、ダブルタップ時は遅延後に Enter を送る（ワーカースレッド上）。
 
@@ -1761,6 +1762,8 @@ class VoicekeyApp(QObject):
             auto_enter: 貼り付け後に Enter を送るか
             ctx: 録音開始時に確定した処理コンテキスト（翻訳するかを含む。無ければ翻訳しない）
             run: この回の計測値と課金の記録の入れ物（無ければ記録しない）
+            raw: 音声認識そのままの文（整形・正規化・置換・翻訳の前）。履歴の raw に残す。
+                手に入らない呼び出し元（再貼り付け等）は省略してよい
         """
         # 数字表記を半角アラビア数字へ正規化（全角→半角・漢数字→算用数字・助数詞つき単独漢数字）。
         # ストリーミング/REST 両経路の確定テキストが必ずここを通る単一の適用点。
@@ -1784,8 +1787,9 @@ class VoicekeyApp(QObject):
             if run is not None:
                 run.timeline.outcome = dictation_timeline.OUTCOME_EMPTY_RESULT
             return
-        # 貼り付けに失敗しても履歴から救出できるよう、貼り付け前に記録する
-        self._history.add(text)
+        # 貼り付けに失敗しても履歴から救出できるよう、貼り付け前に記録する。
+        # 認識そのままの文（raw）も添える（辞書の「AI に提案をもらう」用。同じ文なら残らない）
+        self._history.add(text, raw=raw)
         # 本文は残さない（文字数だけ）。「貼り付けたのに入らない」を切り分けるため対で記録する
         logger.info(f"貼り付け実行 ({len(text)} 文字)")
         paste_start = time.perf_counter()

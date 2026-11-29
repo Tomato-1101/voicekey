@@ -874,7 +874,7 @@ struct OnboardingView: View {
                 title: "話し言葉を、きれいに",
                 instruction: "「文章を自動で整える」をオンにして試します。「えーっと」などの言いよどみは、そのまま声に出してみてください。整えたあとの文が入ります。",
                 example: "えーっと、明日の会議なんですけど、あー、10時から、やっぱり11時からでお願いします。",
-                hint: "整え方は「標準／そのまま／すっきり／箇条書き」の 4 つから選べます（設定でいつでも変更できます）。",
+                hint: "整形の指示は設定でいつでも書き換えられます。",
                 successText: "言いよどみや言い直しが、自動で消えました。",
                 appName: "チャット", appIcon: "bubble.left.and.bubble.right.fill", appTint: Color(red: 0.40, green: 0.78, blue: 0.52),
                 done: Binding(get: { model.formatPracticeDone }, set: { model.formatPracticeDone = $0 }),

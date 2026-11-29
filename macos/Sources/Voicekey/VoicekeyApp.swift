@@ -128,10 +128,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// 受信した voicekey:// URL をログイン司令塔へ渡す。
+    /// `voicekey://dictionary-import?path=...`（AI エージェントが作った辞書ファイルの取り込み）だけは先に分ける。
     @objc private func handleURLEvent(_ event: NSAppleEventDescriptor, withReplyEvent: NSAppleEventDescriptor) {
         guard let str = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
               let url = URL(string: str) else { return }
+        if let path = DictionaryImportURL.filePath(from: url) {
+            openDictionaryImport(path: path)
+            return
+        }
         LoginCoordinator.shared.handleDeepLink(url)
+    }
+
+    /// 起動の途中に届いた辞書取り込みの文（メインウィンドウを作れる状態になってから開く）
+    private var pendingDictionaryImportText: String?
+
+    /// 辞書ファイルを読み、辞書ページの取り込みシートにその中身を貼った状態で開く（自動では取り込まない）。
+    /// 読めないファイルは何もせず、理由だけを行動ログに 1 行残す（本文はログに出さない・外へ送らない）
+    private func openDictionaryImport(path: String) {
+        switch DictionaryImport.readText(at: URL(fileURLWithPath: path)) {
+        case .success(let text):
+            ActionLog.shared.write("ui", "[辞書] URL から取り込み画面を開く \(text.count) 文字")
+            guard let statusBar else {
+                // 起動直後（URL でアプリが起動した）なら、起動処理の最後で開く
+                pendingDictionaryImportText = text
+                return
+            }
+            statusBar.openDictionaryImport(text: text)
+        case .failure(let error):
+            ActionLog.shared.write("ui", "[辞書] URL の取り込みをしなかった: \(error.reason)")
+        }
     }
 
     /// メインメニュー（アプリ＋編集＋ウィンドウ）をコードで設置する。
@@ -320,6 +345,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             UserDefaults.standard.removeObject(forKey: "VOICEKEY_OPEN_NOTCH")
             log.info("デバッグ: サイドノッチの履歴パネルを自動表示します")
             statusBar.openSideNotchHistoryForDebug()
+        }
+
+        // 起動の途中に届いた voicekey://dictionary-import を、ウィンドウを作れるようになった今開く
+        if let text = pendingDictionaryImportText {
+            pendingDictionaryImportText = nil
+            statusBar.openDictionaryImport(text: text)
         }
     }
 
@@ -879,6 +910,12 @@ final class StatusItemController: NSObject, NSWindowDelegate {
             "[ウィンドウ] gen=\(DiagnosticText.gen(controller?.currentGeneration ?? 0)) メインウィンドウ表示 "
                 + "設定=\(model.showingSettings) tab=\(model.settingsTab) 既存=\(mainWindow != nil)")
         presentMainWindow(onboarding: false)
+    }
+
+    /// 辞書ページを開き、取り込みシートをこの文を貼った状態で出す（`voicekey://dictionary-import`）
+    func openDictionaryImport(text: String) {
+        currentMainWindowModel().pendingDictionaryImport = text
+        showMainWindow(settingsTab: MainWindowView.TabID.dictionary)
     }
 
     /// 設定を開く（メインウィンドウを設定モードで開く）。従来の呼び出し名を維持する。

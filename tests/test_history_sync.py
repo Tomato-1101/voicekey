@@ -99,6 +99,46 @@ class TestEnqueueAndFlush(_SyncTestBase):
         self.assertEqual(hs.status()["pending"], 0)
 
 
+class TestRawIsNotSynced(_SyncTestBase):
+    """履歴の raw（認識そのままの文）は同期へ出さない（送受信の形を変えない）。"""
+
+    def test_raw_stays_out_of_outbox_and_post(self):
+        seen = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.method == "GET":
+                return httpx.Response(200, json={"items": []})
+            seen["body"] = json.loads(request.content)
+            return httpx.Response(200, json={"accepted": 1, "received_at": "2026-11-29T00:00:00Z"})
+
+        hs = self._make(handler)
+        hs.enqueue({
+            "id": "raw1", "text": "整形後", "date": "2026-11-29T09:00:00+09:00",
+            "device": "windows", "raw": "認識そのまま",
+        })
+        outbox = json.loads((self.base_dir / "sync_outbox.json").read_text(encoding="utf-8"))
+        self.assertNotIn("raw", outbox[0])
+        hs._run_cycle()
+        sent = seen["body"]["items"][0]
+        self.assertNotIn("raw", sent)
+        self.assertEqual(
+            set(sent), {"id", "text", "date", "device", "app_name", "characters"}
+        )
+        # 送る形を整える関数に raw 入りの 1 件が来ても、そのまま足すだけで raw を作り出さない
+        self.assertNotIn("raw", HistorySync._to_post_item({"id": "x", "text": "t", "date": "", "device": "windows"}))
+
+    def test_history_store_callback_carries_raw_but_sync_drops_it(self):
+        """HistoryStore → enqueue の実際の結線でも、raw は outbox に入らない。"""
+        from src.core.history import HistoryStore
+
+        hs = self._make(_forbidden_handler)
+        store = HistoryStore(self.base_dir / "history.json", on_add=hs.enqueue)
+        store.add("整形後", raw="認識そのまま")
+        self.assertEqual(store.items()[0]["raw"], "認識そのまま")
+        outbox = json.loads((self.base_dir / "sync_outbox.json").read_text(encoding="utf-8"))
+        self.assertNotIn("raw", outbox[0])
+
+
 class TestNetworkErrorBackoff(_SyncTestBase):
     """通信失敗時に outbox を保持しつつバックオフし、期限切れ後に再送することを検証する。"""
 

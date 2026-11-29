@@ -21,6 +21,9 @@ final class MainWindowModel: ObservableObject {
     /// 非 nil のとき、メインウィンドウを覆ってオンボーディング（フルウィンドウ・テイクオーバー）を表示する。
     /// 完了で nil に戻し、ダッシュボードへ着地する（独立ウィンドウは廃止）。
     @Published var onboarding: OnboardingModel?
+    /// 非 nil のとき、辞書ページで取り込みシートをこの文を貼った状態で開く（`voicekey://dictionary-import`）。
+    /// 辞書ページが受け取ったら nil に戻す。保存はしない（再起動で勝手に開かないように）
+    @Published var pendingDictionaryImport: String?
 
     /// 画面（ホーム／設定のどのタブ）の保存先。nil なら保存しない。
     /// UI 撮影ハーネスがタブを次々に切り替えても、ユーザーの「前回の画面」を書き換えないため。
@@ -512,7 +515,8 @@ struct MainWindowView: View {
             SlotSettingsTab(slotNumber: 2, slot: $config.slot2, otherHotkey: config.slot1.hotkey,
                             formatPrompt: config.autoFormatPrompt, openTab: openTab)
         case TabID.prompt: PromptSettingsTab(config: config, openTab: openTab)
-        case TabID.dictionary: DictionaryTab(config: config)
+        case TabID.dictionary:
+            DictionaryTab(config: config, history: history, pendingImport: $model.pendingDictionaryImport)
         case TabID.caption:
             if #available(macOS 26.0, *) {
                 CaptionSettingsTab(config: config, controller: controller)
@@ -1008,21 +1012,8 @@ private struct SlotSettingsTab: View {
                     } label: {
                         SettingRowLabel(title: "使う指示", detail: Self.promptSummary(formatPrompt))
                     }
-                    // 旧製品版（サーバー整形）だけは、サーバーへ渡す「整え方」が録音キーごとに効く。
-                    // 自前のキーで整形する personal 版では効かない（指示文が全て）ので出さない
-                    if !EmbeddedKeys.isPersonal {
-                        Picker(selection: $slot.formatPresetId) {
-                            ForEach(FormatPromptTemplates.all) { preset in
-                                Text(preset.title).tag(preset.id)
-                            }
-                        } label: {
-                            SettingRowLabel(
-                                title: "整え方（ログイン時のサーバー整形）",
-                                detail: FormatPromptTemplates.all.first { $0.id == slot.formatPresetId }?.summary
-                            )
-                        }
-                        .pickerStyle(.menu)
-                    }
+                    // 「整え方」（ひな形 4 種）の選択は 2026-11-29 に廃止した（整形の指示は 1 本だけ）。
+                    // 保存済みの formatPresetId は decode 互換のため残すが、画面からは選べない
                 }
             }
         }
@@ -1060,13 +1051,10 @@ private struct SlotSettingsTab: View {
         }
     }
 
-    /// 共有プロンプトの状態の一言（どのひな形のままか、自分で書き換えたか）
+    /// 共有プロンプトの状態の一言（既定の指示か、自分で書き換えたか の 2 通り）
     private static func promptSummary(_ prompt: String) -> String {
-        if prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "既定の指示（標準）を使います。録音キー 1・2 で共通です。"
-        }
-        if let template = FormatPromptTemplates.matching(prompt) {
-            return "ひな形「\(template.title)」を使っています。録音キー 1・2 で共通です。"
+        if TextFormatter.isDefaultPrompt(prompt) {
+            return "既定の指示を使っています。録音キー 1・2 で共通です。"
         }
         return "自分で書き換えた指示（\(prompt.count) 文字）を使っています。録音キー 1・2 で共通です。"
     }
@@ -1117,7 +1105,7 @@ private struct PromptSettingsTab: View {
     @ObservedObject var config: ConfigStore
     /// 別のページへ移る（API キー・録音キーへの導線）
     var openTab: (Int) -> Void = { _ in }
-    /// ひな形・既定に戻す の直前の指示文（「元に戻す」用。nil なら出さない）。
+    /// 既定に戻す の直前の指示文（「元に戻す」用。nil なら出さない）。
     /// 確認ダイアログを挟まずに置き換えるので、書いた指示を失わない逃げ道をここで用意する
     @State private var previousPrompt: String?
 
@@ -1128,7 +1116,6 @@ private struct PromptSettingsTab: View {
                     HStack(spacing: 8) {
                         statusLabel
                         Spacer(minLength: 8)
-                        templateMenu
                         Button("既定に戻す") { replacePrompt(with: TextFormatter.defaultPrompt) }
                             .disabled(isDefaultPrompt)
                     }
@@ -1153,7 +1140,7 @@ private struct PromptSettingsTab: View {
                                 config.autoFormatPrompt = previousPrompt
                                 self.previousPrompt = nil
                             }
-                            .help("ひな形・既定に置き換える前の指示に戻します")
+                            .help("既定に置き換える前の指示に戻します")
                         }
                         Spacer(minLength: 0)
                         Text("\(config.autoFormatPrompt.count) 文字")
@@ -1217,38 +1204,22 @@ private struct PromptSettingsTab: View {
         .padding(.vertical, 8)
     }
 
-    /// いまの指示がどのひな形のままか／自分で書き換えたか
+    /// いまの指示が既定のままか／自分で書き換えたか（2 通りだけ）
     @ViewBuilder private var statusLabel: some View {
-        if let template = FormatPromptTemplates.matching(config.autoFormatPrompt) {
-            Label("ひな形「\(template.title)」", systemImage: "checkmark.seal")
+        if isDefaultPrompt {
+            Label("既定の指示を使っています", systemImage: "checkmark.seal")
                 .font(.callout)
                 .foregroundStyle(.secondary)
-                .help(template.summary)
         } else {
-            Label("自分で書き換えた指示", systemImage: "pencil")
+            Label("自分で書き換えた指示（\(config.autoFormatPrompt.count) 文字）を使っています", systemImage: "pencil")
                 .font(.callout)
                 .foregroundStyle(Brand.signal)
         }
     }
 
-    /// ひな形の選択メニュー（選ぶと指示文がその内容に置き換わる）
-    private var templateMenu: some View {
-        Menu {
-            ForEach(FormatPromptTemplates.all) { template in
-                Button(template.title) { replacePrompt(with: template.prompt) }
-            }
-        } label: {
-            Label("ひな形から選ぶ", systemImage: "text.badge.plus")
-        }
-        .fixedSize()
-        .help("標準／そのまま／すっきり／箇条書き から選ぶと、指示がその内容に置き換わります（「元に戻す」で戻せます）")
-    }
-
     /// 既定文のままか（前後の空白は無視・空欄も既定扱い＝実行時に既定文を使うため）
     private var isDefaultPrompt: Bool {
-        let current = config.autoFormatPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        return current.isEmpty
-            || current == TextFormatter.defaultPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        TextFormatter.isDefaultPrompt(config.autoFormatPrompt)
     }
 
     /// 指示文を置き換える（同じ内容なら何もしない。直前の文を「元に戻す」用に覚える）
@@ -1803,12 +1774,22 @@ private struct AboutTab: View {
 /// 空のまま残った行が溜まり、どこに打てばよいかも分かりにくかった。HANDOFF の改善候補「辞書の常時入力欄」）。
 private struct DictionaryTab: View {
     @ObservedObject var config: ConfigStore
+    /// 「AI に提案をもらう」で依頼文に入れる履歴（自端末の `items` だけを使う）
+    let history: HistoryStore
+    /// URL から渡された取り込み用の文（受け取ったら nil に戻す）
+    @Binding var pendingImport: String?
     /// 追加欄の「聞き取られた表記」
     @State private var newFrom = ""
     /// 追加欄の「直したい表記」
     @State private var newTo = ""
     /// 「変換しない語」の追加入力欄（保護リスト編集用）
     @State private var newProtectWord = ""
+    /// 取り込みシートを出しているか
+    @State private var showingImport = false
+    /// 取り込みシートを開くときに貼り付け欄へ入れておく文
+    @State private var importText = ""
+    /// 書き出し・「AI に提案をもらう」の結果メッセージ（固定の高さの欄に出す。nil なら空欄）
+    @State private var suggestionMessage: String?
 
     var body: some View {
         Form {
@@ -1839,6 +1820,39 @@ private struct DictionaryTab: View {
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            // 取り込み・書き出し・AI への依頼文のコピー（2026-11-29 本人指示）
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Button("取り込み") { openImport(with: "") }
+                        Menu("書き出し") {
+                            Button("コピー") {
+                                copyToClipboard(DictionaryImport.export(config.replacements))
+                                suggestionMessage = DictionaryImport.exportCopiedMessage(
+                                    count: DictionaryImport.exportCount(config.replacements))
+                            }
+                            Button("ファイルに保存") { saveExport() }
+                        }
+                        .fixedSize()
+                        Button("AI に提案をもらう") { copySuggestionRequest() }
+                        Spacer(minLength: 0)
+                    }
+                    Text(DictionarySuggestion.caption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    // 結果メッセージ欄。空でも 2 行ぶんの高さを取っておき、出し入れで下の行が動かないようにする
+                    Text(suggestionMessage ?? " ")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36, alignment: .topLeading)
+                }
             }
 
             Section("登録済みの置き換え（\(config.replacements.count) 件）") {
@@ -1959,6 +1973,58 @@ private struct DictionaryTab: View {
         .glassFormRows()                   // 行フィルを半透明化して島の中で「ガラスの棚」に見せる
         .formStyle(.grouped)
         .padding(.vertical, 8)
+        .sheet(isPresented: $showingImport) {
+            DictionaryImportSheet(config: config, initialText: importText) { showingImport = false }
+        }
+        .onAppear { takePendingImport() }
+        .onChange(of: pendingImport) { _, _ in takePendingImport() }
+    }
+
+    /// 取り込みシートを開く（URL から来たときは、その文を貼った状態で開く）
+    private func openImport(with text: String) {
+        importText = text
+        showingImport = true
+    }
+
+    /// URL から渡された文があれば取り込みシートで開く（取り込みは本人が押すまでしない）
+    private func takePendingImport() {
+        guard let text = pendingImport else { return }
+        pendingImport = nil
+        openImport(with: text)
+    }
+
+    /// 文をクリップボードへ写す
+    private func copyToClipboard(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
+
+    /// 書き出しをファイルに保存する（既定のファイル名は voicekey-dictionary.txt）
+    private func saveExport() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = DictionaryImport.exportFileName
+        panel.allowedContentTypes = [.plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try Data(DictionaryImport.export(config.replacements).utf8).write(to: url, options: [.atomic])
+            suggestionMessage = DictionaryImport.exportSavedMessage(
+                count: DictionaryImport.exportCount(config.replacements))
+        } catch {
+            ActionLog.shared.write("ui", "[辞書] 書き出しの保存に失敗: \(error.localizedDescription)")
+            suggestionMessage = DictionaryImport.exportFailedMessage
+        }
+    }
+
+    /// 履歴と辞書から AI への依頼文を作ってコピーする（履歴が 0 件ならコピーしない）
+    private func copySuggestionRequest() {
+        let result = DictionarySuggestion.build(history: history.items, rules: config.replacements)
+        guard result.includedCount > 0 else {
+            suggestionMessage = DictionarySuggestion.emptyMessage
+            return
+        }
+        copyToClipboard(result.text)
+        suggestionMessage = DictionarySuggestion.copiedMessage(count: result.includedCount)
     }
 
     /// 追加欄の内容でルールを 1 件足す（変換元が空なら何もしない。足したら欄を空にする）

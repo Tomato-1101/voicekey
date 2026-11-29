@@ -4,20 +4,38 @@
 文字起こし・整形が終わった文章を貼り付ける直前に「変換元」→「変換先」へ機械置換するルールを編集する。
 並び・文言は Mac 版 DictionaryTab と同じ（空のときの案内・一覧・下部の「追加」と注記）。
 編集はその場で保存する（文字の入力は少し待ってまとめて保存、切り替え・追加・削除はすぐ保存）。
+
+一覧の上に「取り込み」「書き出し」「AI に提案をもらう」を並べる（2026-11-29。Mac 版と同じ並び）。
+取り込み・書き出しの書式と依頼文の組み立ては core の dictionary_import / dictionary_suggestion にある。
 """
 
+from pathlib import Path
 from typing import List, Optional
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QFont, QPainter
-from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QFileDialog,
+    QHBoxLayout,
+    QLineEdit,
+    QMenu,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
-from ...core import symbol_filter
+from ...core import dictionary_import, dictionary_suggestion, symbol_filter
+from ...utils.logger import get_logger
 from .. import icons, theme
-from ..components import CapsuleButton, SettingRow, SettingsGroup, Switch, Text
+from ..components import CapsuleButton, MessageLabel, SettingRow, SettingsGroup, Switch, Text
 from ..theme import Metrics, Theme
 from .context import PageContext
-from .widgets import SettingsPage, _centered_column
+from .dictionary_import_dialog import DictionaryImportDialog
+from .widgets import BlockRow, SettingsPage, _centered_column
+
+logger = get_logger(__name__)
 
 _EMPTY_TITLE = "確定置換ルールがありません"
 _EMPTY_HINT = "「追加」で、よく誤変換される語の置き換えを登録できます。"
@@ -100,6 +118,8 @@ class DictionaryPage(SettingsPage):
         # 記号の設定を画面へ写している間は保存しない
         self._loading = False
 
+        self._build_tools()
+
         # 空のときの案内と一覧は同じ場所に重ね、どちらかを見せる（行の出し入れで下部が動かないように）
         self.stack = QStackedWidget()
         empty = QWidget()
@@ -143,6 +163,98 @@ class DictionaryPage(SettingsPage):
         self.symbol_switch.toggled.connect(self._on_symbol_toggled)
         for switch in self.keep_switches.values():
             switch.toggled.connect(self._save_keep_groups)
+
+    # ----- 取り込み・書き出し・AI に提案をもらう -----
+
+    def _build_tools(self) -> None:
+        """一覧の上に、取り込み・書き出し・AI への依頼文のコピーと、その説明・知らせ欄を置く。"""
+        group = self.add_group()
+        block = BlockRow()
+        bar = QHBoxLayout()
+        bar.setContentsMargins(0, 0, 0, 0)
+        bar.setSpacing(8)
+        self.import_button = CapsuleButton("取り込み")
+        self.export_button = CapsuleButton("書き出し")
+        self.export_menu = QMenu(self.export_button)
+        self.export_copy_action = self.export_menu.addAction("コピー")
+        self.export_save_action = self.export_menu.addAction("ファイルに保存")
+        self.suggest_button = CapsuleButton("AI に提案をもらう")
+        bar.addWidget(self.import_button)
+        bar.addWidget(self.export_button)
+        bar.addWidget(self.suggest_button)
+        bar.addStretch(1)
+        block.body.addLayout(bar)
+        block.body.addWidget(Text(dictionary_suggestion.EXPLANATION, size=11, role="secondary", wrap=True))
+        # 結果の知らせ欄。空でも 2 行ぶんの高さを取り、出し入れで下の一覧が動かないようにする
+        self.suggest_message = MessageLabel(lines=2)
+        block.body.addWidget(self.suggest_message)
+        group.add_row(block)
+
+        self.import_button.clicked.connect(lambda: self.open_import())
+        self.export_button.clicked.connect(self._show_export_menu)
+        self.export_copy_action.triggered.connect(self._export_copy)
+        self.export_save_action.triggered.connect(self._export_save)
+        self.suggest_button.clicked.connect(self._copy_suggestion)
+
+    def open_import(self, text: str = "") -> Optional[List[dict]]:
+        """
+        取り込みダイアログを開き、取り込まれたら一覧へ反映してすぐ保存する。
+
+        Args:
+            text: 最初から貼り付け欄に入れておく文
+
+        Returns:
+            取り込んだ後の辞書（キャンセルなら None）
+        """
+        dialog = DictionaryImportDialog(self._collect(), self, text=text)
+        if dialog.exec() != QDialog.DialogCode.Accepted or dialog.result_rules is None:
+            return None
+        self._build(dialog.result_rules)
+        self._save_now()
+        return dialog.result_rules
+
+    def _show_export_menu(self) -> None:
+        """「書き出し」の下に「コピー」「ファイルに保存」を出す。"""
+        self.export_menu.popup(self.export_button.mapToGlobal(self.export_button.rect().bottomLeft()))
+
+    def _export_copy(self) -> None:
+        """書き出しをクリップボードへコピーし、件数を知らせ欄に出す。"""
+        rules = self._collect()
+        QApplication.clipboard().setText(dictionary_import.export_text(rules))
+        self.suggest_message.show_message(
+            dictionary_import.export_copied_message(dictionary_import.export_count(rules)), "ok"
+        )
+
+    def _export_save(self) -> None:
+        """書き出しをファイルに保存する（既定のファイル名は voicekey-dictionary.txt）。"""
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "ファイルに保存",
+            str(Path.home() / dictionary_import.EXPORT_FILE_NAME),
+            "テキスト (*.txt);;すべてのファイル (*)",
+        )
+        if not path:
+            return
+        rules = self._collect()
+        try:
+            Path(path).write_text(dictionary_import.export_text(rules), encoding="utf-8")
+        except OSError as exc:
+            logger.warning(f"辞書の書き出しを保存できなかった: {exc}")
+            self.suggest_message.show_message(dictionary_import.EXPORT_FAILED_MESSAGE, "danger")
+            return
+        self.suggest_message.show_message(
+            dictionary_import.export_saved_message(dictionary_import.export_count(rules)), "ok"
+        )
+
+    def _copy_suggestion(self) -> None:
+        """AI への依頼文を組み立ててクリップボードへコピーする（履歴が 0 件ならコピーしない）。"""
+        history = self.ctx.history.items() if self.ctx.history is not None else []
+        text, count = dictionary_suggestion.build_request(history, self._collect())
+        if count == 0:
+            self.suggest_message.show_message(dictionary_suggestion.EMPTY_MESSAGE)
+            return
+        QApplication.clipboard().setText(text)
+        self.suggest_message.show_message(dictionary_suggestion.copied_message(count), "ok")
 
     # ----- 記号（Mac の 辞書と数字 › 記号 と同じ中身） -----
 

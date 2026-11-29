@@ -94,7 +94,6 @@ def _slot(transcriber, backend="groq", format_enabled=False, hotkey="<f2>") -> H
         api_model="whisper-large-v3-turbo",
         api_prompt="",
         format_enabled=format_enabled,
-        format_preset="standard",
         transcriber=transcriber,
     )
 
@@ -165,7 +164,7 @@ class TestApiUsageRecording(unittest.TestCase):
         ctx = _ctx(_slot(_FakeTranscriber("なま"), format_enabled=True))
         response = {"usage": {"prompt_tokens": 3}}
 
-        def fake_format(text, model, prompt="", preset="standard", on_usage=None):
+        def fake_format(text, model, prompt="", on_usage=None):
             on_usage(response)
             return "整形済み"
 
@@ -278,6 +277,28 @@ class TestTimelineLog(unittest.TestCase):
         self.assertIn("経路=streaming 終わり方=completed 結果=貼付", self._line(logs))
 
 
+class TestHistoryRaw(unittest.TestCase):
+    """履歴の raw（音声認識そのままの文）を、両方の経路で整形の前から運ぶ。"""
+
+    @staticmethod
+    def _fake_format(text, model, prompt="", on_usage=None):
+        return "整形済み"
+
+    def test_rest_route_passes_text_before_formatting(self):
+        s = _worker_self()
+        ctx = _ctx(_slot(_FakeTranscriber("えーと なま"), format_enabled=True))
+        with mock.patch.object(app_mod.text_formatter, "format_text", self._fake_format):
+            VoicekeyApp._process_task(s, _task(ctx))
+        s._history.add.assert_called_once_with("整形済み", raw="えーと なま")
+
+    def test_streaming_route_passes_text_before_formatting(self):
+        s = _worker_self()
+        ctx = _ctx(_slot(_FakeTranscriber("使われない"), backend="soniox", format_enabled=True))
+        with mock.patch.object(app_mod.text_formatter, "format_text", self._fake_format):
+            VoicekeyApp._process_task(s, _task(ctx, streamer=_FakeStreamer("ライブの原文")))
+        s._history.add.assert_called_once_with("整形済み", raw="ライブの原文")
+
+
 class TestPasteFailure(unittest.TestCase):
     """貼り付け・Enter が届かなかったとき。"""
 
@@ -289,8 +310,8 @@ class TestPasteFailure(unittest.TestCase):
             VoicekeyApp._process_task(s, _task(ctx, auto_enter=True))
         s.notice.emit.assert_called_once_with(PASTE_FAILED_NOTICE)
         s._input_handler.press_enter.assert_not_called()
-        # 履歴には残っている（そこからも救える）
-        s._history.add.assert_called_once_with("こんにちは")
+        # 履歴には残っている（そこからも救える）。認識そのままの文も raw として渡す
+        s._history.add.assert_called_once_with("こんにちは", raw="こんにちは")
         self.assertTrue(any("結果=貼付失敗" in m for m in logs.output))
 
     def test_enter_failure_notifies(self):
@@ -428,7 +449,8 @@ class TestTranslateOnPaste(unittest.TestCase):
         # 翻訳にかけるのは、置換まで終わった文
         self.assertEqual(seen, {"text": "こんばんは", "target": "en", "model": "tr-model"})
         s._input_handler.insert_text.assert_called_once_with("Good evening")
-        s._history.add.assert_called_once_with("Good evening")
+        # 履歴の raw には、置換・翻訳の前の認識そのままの文を渡す
+        s._history.add.assert_called_once_with("Good evening", raw="こんにちは")
         s._api_usage.record_chat_usage.assert_called_once_with(
             response, "groq", "tr-model", "translation"
         )

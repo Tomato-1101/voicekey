@@ -14,6 +14,7 @@
 //  （meeting-<状態>-<幅>x<高さ>-<light|dark>.png。ページ全体が入る縦長の 760x1900 も足す）。macOS 26 以降。
 //  --side-notch-sample を付けるとサイドノッチの履歴パネルを見本データで撮る（side-notch-<外観>.png）。
 //  --hud-screenshot-sample を付けると録音中のピルにスクリーンショット枚数のバッジを出した見本を撮る（hud-screenshot-<外観>.png）。
+//  --dictionary-import-sample を付けると辞書の取り込みシートを見本の文で撮る（dictionary-import-<外観>.png）。
 //  最終行の [VERDICT] status=ok files=<数> を判定に使う。
 //
 //  AppController を作らない＝ホットキー監視・録音・マイク・文字起こし・履歴同期の通信を一切起動しない。
@@ -196,6 +197,32 @@ enum UISnapshotTestMode {
             if let png = render(HudView(model: hudModel).padding(.bottom, 24),
                                 size: NSSize(width: HudView.width, height: HudView.height + 24),
                                 appearance: appearance),
+               (try? png.write(to: fileURL, options: .atomic)) != nil {
+                emit("[FILE] \(fileURL.path)")
+                written += 1
+            } else {
+                emit("[FAIL] 描画できませんでした: \(fileName)")
+                failed += 1
+            }
+        }
+        // --dictionary-import-sample: 辞書の取り込みシートを、AI の答えを貼った見本の状態で撮る
+        // （シートは画面外のウィンドウに出せないので単体で描く。辞書は読むだけで書き換えない）
+        if arguments.contains("--dictionary-import-sample") {
+            let sample = """
+                # よくある聞き間違いの候補
+                聞き取られた表記 → 直したい表記
+                - ボイスキー → voicekey
+                - 「クロードコード」->「Claude Code」
+                1. そにおっくす => Soniox
+                | ぐろっく | Groq |
+                キー → Key
+                同じ → 同じ
+                これは区切りの無い行
+                """
+            let fileName = "dictionary-import-\(appearanceName).png"
+            let fileURL = outputDir.appendingPathComponent(fileName)
+            if let png = render(DictionaryImportSheet(config: config, initialText: sample) {}.tint(Brand.signal),
+                                size: NSSize(width: 580, height: 600), appearance: appearance),
                (try? png.write(to: fileURL, options: .atomic)) != nil {
                 emit("[FILE] \(fileURL.path)")
                 written += 1

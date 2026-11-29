@@ -121,7 +121,6 @@ class TestMaybeHandsfreeSlot(unittest.TestCase):
             api_model="whisper-large-v3-turbo",
             api_prompt="",
             format_enabled=True,
-            format_preset="standard",
             transcriber=object(),
         )
 

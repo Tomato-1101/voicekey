@@ -154,5 +154,48 @@ class TestHistoryStore(unittest.TestCase):
         self.assertEqual(HistoryStore(self.path).items()[0]["text"], "例外があっても保存される")
 
 
+class TestHistoryRaw(unittest.TestCase):
+    """履歴の raw（音声認識そのままの文）の保存と読み込み。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self._tmp.name) / "history.json"
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_raw_is_kept_when_different(self):
+        """最終テキストと違う raw は保存され、開き直しても残る。"""
+        store = HistoryStore(self.path)
+        store.add("ボイスキーを使う", raw="えーと ぼいすきーを使う")
+        self.assertEqual(store.items()[0]["raw"], "えーと ぼいすきーを使う")
+        self.assertEqual(HistoryStore(self.path).items()[0]["raw"], "えーと ぼいすきーを使う")
+
+    def test_raw_is_not_saved_when_same_or_missing(self):
+        """raw が最終テキストと同じ・空・無いときはキーごと持たない。"""
+        store = HistoryStore(self.path)
+        store.add("同じ文", raw="同じ文")
+        store.add("空の原文", raw="  ")
+        store.add("原文なし")
+        for entry in store.items():
+            self.assertNotIn("raw", entry)
+        saved = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertTrue(all("raw" not in e for e in saved))
+
+    def test_old_file_without_raw_loads(self):
+        """raw 導入前の履歴ファイルもそのまま読める（raw 付きの件と混ざっていても）。"""
+        self.path.write_text(json.dumps([
+            {"id": "a" * 32, "text": "新しい", "date": "2026-11-29T10:00:00+09:00",
+             "device": "windows", "raw": "あたらしい"},
+            {"id": "b" * 32, "text": "古い", "date": "2026-11-01T10:00:00+09:00", "device": "windows"},
+            {"text": "もっと古い"},
+        ], ensure_ascii=False), encoding="utf-8")
+        items = HistoryStore(self.path).items()
+        self.assertEqual([e["text"] for e in items], ["新しい", "古い", "もっと古い"])
+        self.assertEqual(items[0]["raw"], "あたらしい")
+        self.assertNotIn("raw", items[1])
+        self.assertNotIn("raw", items[2])
+
+
 if __name__ == "__main__":
     unittest.main()

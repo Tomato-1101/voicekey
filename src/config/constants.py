@@ -83,7 +83,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
 
     # LLM テキスト整形に使う Groq モデル（両ホットキー共通。一覧は core/llm_catalog.py）
     "format_model": "qwen/qwen3.8-27b",
-    # 整形プロンプト本文（空 = スロットごとの「整え方」の本文を使用）
+    # 整形プロンプト本文（空 = 既定の指示 text_formatter.DEFAULT_FORMAT_PROMPT を使用）
     "format_auto_prompt": "",
     # 貼り付け先が AI（Claude・ChatGPT・ターミナル等。判定は core/ai_destination.py）のときは整形を省くか。
     # AI は言いよどみ入りでも理解できるので Groq の往復を省いて速く・安く入力する（既定 ON・Mac の skipFormatForAI と同義）
@@ -123,7 +123,6 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "api_model": "",
         "api_prompt": "",
         "format_enabled": False,        # Soniox は速さ優先のため整形は既定オフ
-        "format_preset": "standard",    # 整え方（standard / punctuation / clean / bullets）
     },
 
     # ホットキー2 設定＝ハンズフリー（既定: Groq whisper-large-v3-turbo・トグル）。
@@ -136,7 +135,6 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "api_model": "",
         "api_prompt": "",
         "format_enabled": True,
-        "format_preset": "standard",
     },
 
     # ストリーミング文字起こし。録音しながら送るエンジン（Soniox・OpenAI ライブ）のホットキーで、

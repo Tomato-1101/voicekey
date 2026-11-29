@@ -169,4 +169,31 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertEqual(HistoryStore(directory: dir, limit: 500).items.count, 50)
         XCTAssertEqual(HistoryStore(directory: dir, limit: 10).items.count, 10)
     }
+    // 認識の原文（raw）は text と違うときだけ保存し、同じ・空なら持たない（キーごと書かない）
+    func testRawIsStoredOnlyWhenDifferent() throws {
+        let dir = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = HistoryStore(directory: dir)
+        store.add("同じ", raw: "同じ")
+        store.add("空", raw: "")
+        store.add("voicekey です", raw: "ボイスキーです")
+        XCTAssertEqual(store.items.map(\.raw), ["ボイスキーです", nil, nil])
+
+        let json = try String(contentsOf: dir.appendingPathComponent("history.json"), encoding: .utf8)
+        XCTAssertEqual(json.components(separatedBy: "\"raw\"").count - 1, 1)
+
+        // 再起動後も読める
+        let reloaded = HistoryStore(directory: dir)
+        XCTAssertEqual(reloaded.items.map(\.raw), ["ボイスキーです", nil, nil])
+    }
+
+    // raw の無い旧い履歴ファイルもそのまま読める
+    func testLegacyFileWithoutRawLoads() {
+        let dir = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        write(#"[{"id":"11111111-1111-1111-1111-111111111111","text":"hi","date":"2026-07-01T00:00:00Z","device":"mac","characters":2}]"#, to: dir)
+        let store = HistoryStore(directory: dir)
+        XCTAssertEqual(store.items.count, 1)
+        XCTAssertNil(store.items[0].raw)
+    }
 }
