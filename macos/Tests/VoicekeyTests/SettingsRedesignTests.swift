@@ -84,13 +84,16 @@ final class SettingsRedesignTests: XCTestCase {
 
     // MARK: - 整形プロンプト（1 本化・2026-11-29）
 
-    /// 既定の指示は新しい 1 本の文（ひな形 4 種は廃止）。言い直し・箇条書きまで既定に含む
+    /// 既定の指示は新しい 1 本の文（ひな形 4 種は廃止）。言い直し・長い文を分ける・番号付きまで既定に含む
     func testDefaultPromptIsSingleNewPrompt() {
         XCTAssertTrue(TextFormatter.defaultPrompt.hasPrefix(
             "あなたは音声入力ソフトの整形エンジンです。<<< と >>> の間にある話し言葉の文字起こしを、"))
         XCTAssertTrue(TextFormatter.defaultPrompt.contains("\n\n消すもの:\n- 言いよどみ"))
         XCTAssertTrue(TextFormatter.defaultPrompt.contains("言い直したときは最後に言った形だけを残す"))
-        XCTAssertTrue(TextFormatter.defaultPrompt.contains("「- 」で始まる箇条書きにする"))
+        XCTAssertTrue(TextFormatter.defaultPrompt.contains("用件の切れ目で「。」を打って2〜3文に分ける"))
+        // 例の中の改行（番号付きの見本）が、字下げを取った素の改行で入っている
+        XCTAssertTrue(TextFormatter.defaultPrompt.contains("「やることが3つあります。\n1. Aを送ること\n2. Bを変えること\n3. Cを取ること」"))
+        XCTAssertTrue(TextFormatter.defaultPrompt.contains("文を分けても、丁寧さと言い方は話したまま"))
         XCTAssertTrue(TextFormatter.defaultPrompt.hasSuffix("- 質問は質問のまま、依頼は依頼のまま残す"))
         XCTAssertFalse(TextFormatter.defaultPrompt.contains("このプリセットで追加で許可される操作"))
     }

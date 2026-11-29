@@ -21,7 +21,15 @@ voicekeyの変更履歴を記録するファイルです。
 - **整形の指示（プロンプト）を 1 本にまとめ、中身を詳しく書き直した**。言いよどみ・言い直しの整理、句読点と改行、数字と単位、
   英語の製品名・コマンドの表記、質問や命令に答えない・内容を足さない・要約しない、を既定の指示に入れた。両 OS で一字一句同じ。
   自分で書き換えた指示はそのまま使う。
-  実際の Groq で試して口調が変わる回があったので（「見ておいてください」→「見ておいてほしい」）、長い文を分けるときも丁寧さと言い方を変えない 1 行を足した。
+  実際の Groq で 5 通りの言い回しを計約 80 回試して決めた: 文の終わりに必ず「。」を付ける／読点だけで長く続く文は用件の切れ目で 2〜3 文に分ける（見本つき）／
+  「1つ目は…、2つ目は…」と数えて並べたときだけ番号付きにする（「3 つ以上は箇条書き」は、文で話した依頼まで箇条書きにしたのでやめた）／
+  文を分けても丁寧さと言い方を変えず、「まず」「それから」「あと」を残す。
+
+### Fixed（Mac・Windows）
+- **続けて音声入力すると整形されずに原文のまま貼られることがあった**のを直した。Groq へ頼む出力の上限を「文字数×3＋512」と大きく取っていて、
+  Groq の無料枠が「この 1 分に使った出力＋頼んだ上限」で数える毎分 1000 トークンの枠に、4 回目あたりで当たっていた（HTTP 429 → 原文で続行）。
+  上限を「文字数＋余裕」に下げた（余裕は、考える過程を出さない `qwen/qwen3…` が 128、ほかのモデルは 512）。実測の出力は 133 文字で 61 トークン、548 文字で 216 トークン。
+  直したあとは同じ文を続けて 7 回まで通る（8 回目からは入力側の毎分 7000 トークンの枠。指示が長いので 1 回 921 トークン使う）。翻訳して入力・字幕の Groq 翻訳も同じ式。
 
 ### Removed（Mac・Windows）
 - 整形の「整え方」4 種（標準／そのまま／すっきり／箇条書き）と、Mac のプロンプトのひな形メニュー。
@@ -33,6 +41,8 @@ voicekeyの変更履歴を記録するファイルです。
   `--ui-snapshot` に `--dictionary-import-sample`（取り込み画面を見本の文つきで撮る）。
 - Windows: `core/dictionary_import.py`・`core/dictionary_suggestion.py`・`ui/pages/dictionary_import_dialog.py` を追加。
   `HotkeySlot.format_preset` と `text_formatter` の preset 引数を削除、`History.add(text, raw=None)`。
+- 出力の上限: Mac `LLMModelCatalog.maxCompletionTokens(inputCharacters:model:)`、Windows `llm_catalog.max_completion_tokens(input_chars, model)`。
+  呼び出し側（整形・翻訳して入力・Mac の字幕の Groq 翻訳）はモデル名を渡す。
 - テスト: Mac `DictionaryImportTests`・`DictionarySuggestionTests`、Windows `test_dictionary_import`・`test_dictionary_import_ui`・`test_dictionary_suggestion`。
 
 ## [2.6.0] - 2026-11-23

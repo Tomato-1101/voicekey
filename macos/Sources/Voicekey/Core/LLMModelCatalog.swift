@@ -169,13 +169,23 @@ enum LLMModelCatalog {
     /// 出力トークン上限の天井（長い独り言でも 1 回の整形・翻訳で返し切れる量。これ以上は待ち時間の方が問題）
     static let maxCompletionTokensCeiling = 8192
 
-    /// 入力の長さに応じた出力トークン上限（`max_completion_tokens`）
+    /// 入力の文字数に足す余裕。考える過程を出すモデル（gpt-oss など）は、その分もこの上限に数えられる
+    static let thinkingHeadroom = 512
+    /// 考える動作を切ってあるモデル（qwen3）は、整形・翻訳の本文の分だけあればよい
+    static let plainHeadroom = 128
+
+    /// 入力の長さとモデルに応じた出力トークン上限（`max_completion_tokens`）
     ///
-    /// gpt-oss などの推論モデルは思考トークンもこの上限に数える。固定 512 だと長い文の整形・翻訳が
-    /// 途中で切れうるので、出力が入力とほぼ同じ長さになる前提で「入力文字数 × 3 ＋ 思考ぶん 512」を確保する
-    /// （日本語は 1 文字 1〜2 トークン）。全モデルに同じ式を使う＝推論しないモデルでも切れない。
-    static func maxCompletionTokens(inputCharacters: Int) -> Int {
-        min(max(0, inputCharacters) * 3 + 512, maxCompletionTokensCeiling)
+    /// 大きく取りすぎない。Groq は「この 1 分に使った出力トークン＋ここで指定した上限」が毎分の枠
+    /// （無料の枠で 1000）を超えると HTTP 429 で断るので、旧式（文字数 × 3 ＋ 512）では 133 文字の整形を
+    /// 続けて 4 回送っただけで断られ、原文のまま貼られていた（2026-11-29 実測）。
+    /// 実際に使う量は日本語で 1 文字 0.4〜0.5 トークン（133 文字 → 61、548 文字 → 216）、英語はその半分。
+    /// gpt-oss は考える過程の分が 100〜200 乗る（133 文字 → 182、548 文字 → 407）。
+    /// そこで「文字数 ＋ 余裕」にし、余裕は考える動作を切ってある qwen3 だけ小さくする
+    /// （知らないモデルは、考える過程を出すものとして大きく取る）。
+    static func maxCompletionTokens(inputCharacters: Int, model: String) -> Int {
+        let headroom = model.lowercased().hasPrefix("qwen/qwen3") ? plainHeadroom : thinkingHeadroom
+        return min(max(0, inputCharacters) + headroom, maxCompletionTokensCeiling)
     }
 
     /// OpenAI 互換の chat/completions 応答が上限で途中で切れたか（`finish_reason == "length"`）

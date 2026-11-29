@@ -248,7 +248,7 @@ def build_request_body(text: str, target: str, model: str) -> Dict[str, Any]:
             {"role": "user", "content": text},
         ],
         # 上限を付けないとモデルが暴走したときに待ち時間と料金が膨らむ
-        "max_completion_tokens": llm_catalog.max_completion_tokens(len(text)),
+        "max_completion_tokens": llm_catalog.max_completion_tokens(len(text), model),
     }
     body.update(llm_catalog.extra_parameters(model))
     return body

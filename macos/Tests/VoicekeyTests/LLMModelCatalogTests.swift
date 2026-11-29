@@ -265,16 +265,27 @@ final class LLMModelCatalogTests: XCTestCase {
 
     // 入力が長いほど出力上限を広げ、天井で止める
     func testMaxCompletionTokensScalesWithInput() {
-        XCTAssertEqual(LLMModelCatalog.maxCompletionTokens(inputCharacters: 0), 512)
-        XCTAssertEqual(LLMModelCatalog.maxCompletionTokens(inputCharacters: 100), 812)
-        XCTAssertEqual(LLMModelCatalog.maxCompletionTokens(inputCharacters: 100_000), LLMModelCatalog.maxCompletionTokensCeiling)
+        // 文字数 ＋ 余裕 512（考える過程を出すモデル・知らないモデル）
+        XCTAssertEqual(LLMModelCatalog.maxCompletionTokens(inputCharacters: 0, model: "openai/gpt-oss-20b"), 512)
+        XCTAssertEqual(LLMModelCatalog.maxCompletionTokens(inputCharacters: 100, model: "openai/gpt-oss-20b"), 612)
+        XCTAssertEqual(LLMModelCatalog.maxCompletionTokens(inputCharacters: 100, model: "my-model"), 612)
+        XCTAssertEqual(
+            LLMModelCatalog.maxCompletionTokens(inputCharacters: 100_000, model: "openai/gpt-oss-20b"),
+            LLMModelCatalog.maxCompletionTokensCeiling)
+    }
+
+    // 考える動作を切ってある qwen3 は余裕 128。取りすぎると Groq の毎分の出力枠（1000）で断られる
+    func testMaxCompletionTokensReservesLessForNonThinkingModel() {
+        XCTAssertEqual(LLMModelCatalog.maxCompletionTokens(inputCharacters: 0, model: "qwen/qwen3.8-27b"), 128)
+        XCTAssertEqual(LLMModelCatalog.maxCompletionTokens(inputCharacters: 133, model: "qwen/qwen3.8-27b"), 261)
+        XCTAssertEqual(LLMModelCatalog.maxCompletionTokens(inputCharacters: 548, model: "Qwen/Qwen3.8-27b"), 676)
     }
 
     // 整形のリクエストも入力長に応じた上限を送る
     func testTextFormatterRequestBodyCarriesMaxTokens() {
         let text = String(repeating: "あ", count: 1000)
         let body = TextFormatter.requestBody(model: "openai/gpt-oss-20b", prompt: "", text: text)
-        XCTAssertEqual(body["max_completion_tokens"] as? Int, 3512)
+        XCTAssertEqual(body["max_completion_tokens"] as? Int, 1512)
     }
 
     // finish_reason が length なら途中で切れた扱い
@@ -291,7 +302,7 @@ final class LLMModelCatalogTests: XCTestCase {
         guard #available(macOS 26.0, *) else { throw XCTSkip("翻訳は macOS 26 以降") }
         let text = String(repeating: "あ", count: 200)
         let body = DictationTranslator.groqRequestBody(model: "openai/gpt-oss-20b", systemPrompt: "訳して", text: text)
-        XCTAssertEqual(body["max_completion_tokens"] as? Int, 1112)
+        XCTAssertEqual(body["max_completion_tokens"] as? Int, 712)
         XCTAssertEqual(body["reasoning_effort"] as? String, "low")
         XCTAssertEqual((body["messages"] as? [[String: String]])?.last?["content"], text)
 

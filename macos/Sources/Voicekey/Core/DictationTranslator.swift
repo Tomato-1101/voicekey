@@ -444,7 +444,7 @@ actor DictationTranslator {
                 ["role": "system", "content": systemPrompt],
                 ["role": "user", "content": text],
             ],
-            "max_completion_tokens": LLMModelCatalog.maxCompletionTokens(inputCharacters: text.count),
+            "max_completion_tokens": LLMModelCatalog.maxCompletionTokens(inputCharacters: text.count, model: model),
         ]
         // 推論モデルの思考を抑える等、モデル別の指定を足す（整形・字幕と同じ表）
         body.merge(LLMModelCatalog.extraParameters(model: model)) { _, new in new }

@@ -40,6 +40,11 @@ MODELS: Tuple[LLMModel, ...] = (
 # 1 回の応答で受け取る出力トークンの上限
 _MAX_COMPLETION_TOKENS_CAP: int = 8192
 
+# 入力の文字数に足す余裕。考える過程を出すモデル（gpt-oss など）は、その分もこの上限に数えられる
+_THINKING_HEADROOM: int = 512
+# 考える動作を切ってあるモデル（qwen3）は、整形・翻訳の本文の分だけあればよい
+_PLAIN_HEADROOM: int = 128
+
 
 def is_retired(model: str) -> bool:
     """
@@ -101,17 +106,23 @@ def extra_parameters(model: str) -> Dict[str, Any]:
     return {}
 
 
-def max_completion_tokens(input_chars: int) -> int:
+def max_completion_tokens(input_chars: int, model: str = "") -> int:
     """
-    入力の長さから出力トークンの上限を決める。
+    入力の長さとモデルから出力トークンの上限を決める。
 
-    上限を付けないとモデルが暴走したときに待ち時間と料金が膨らむ。整形は入力とほぼ同じ長さしか
-    返さないので、文字数の 3 倍に余裕 512 を足した値で足りる。
+    大きく取りすぎない。Groq は「この 1 分に使った出力トークン＋ここで指定した上限」が毎分の枠
+    （無料の枠で 1000）を超えると HTTP 429 で断るので、旧式（文字数 × 3 + 512）では 133 文字の整形を
+    続けて 4 回送っただけで断られ、原文のまま貼られていた（2026-11-29 実測）。
+    実際に使う量は日本語で 1 文字 0.4〜0.5 トークン（133 文字 → 61、548 文字 → 216）、英語はその半分。
+    gpt-oss は考える過程の分が 100〜200 乗る（133 文字 → 182、548 文字 → 407）。
+    そこで「文字数 + 余裕」にし、余裕は考える動作を切ってある qwen3 だけ小さくする。
 
     Args:
         input_chars: 入力の文字数
+        model: モデル名（空・知らないモデルは、考える過程を出すものとして余裕を大きく取る）
 
     Returns:
         max_completion_tokens に渡す値
     """
-    return min(max(0, input_chars) * 3 + 512, _MAX_COMPLETION_TOKENS_CAP)
+    headroom = _PLAIN_HEADROOM if model.lower().startswith("qwen/qwen3") else _THINKING_HEADROOM
+    return min(max(0, input_chars) + headroom, _MAX_COMPLETION_TOKENS_CAP)

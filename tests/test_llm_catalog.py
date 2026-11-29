@@ -75,12 +75,22 @@ class TestExtraParameters(unittest.TestCase):
 
 class TestMaxCompletionTokens(unittest.TestCase):
     def test_formula(self):
+        # 文字数 + 余裕 512（考える過程を出すモデル・知らないモデル）
         self.assertEqual(llm_catalog.max_completion_tokens(0), 512)
-        self.assertEqual(llm_catalog.max_completion_tokens(100), 812)
+        self.assertEqual(llm_catalog.max_completion_tokens(100), 612)
+        self.assertEqual(llm_catalog.max_completion_tokens(100, "openai/gpt-oss-20b"), 612)
+        self.assertEqual(llm_catalog.max_completion_tokens(100, "my-model"), 612)
+
+    def test_non_thinking_model_reserves_less(self):
+        # 考える動作を切ってある qwen3 は余裕 128。取りすぎると Groq の毎分の出力枠（1000）で断られる
+        self.assertEqual(llm_catalog.max_completion_tokens(0, "qwen/qwen3.8-27b"), 128)
+        self.assertEqual(llm_catalog.max_completion_tokens(133, llm_catalog.RECOMMENDED_MODEL), 261)
+        self.assertEqual(llm_catalog.max_completion_tokens(548, "Qwen/Qwen3.8-27b"), 676)
 
     def test_cap(self):
-        self.assertEqual(llm_catalog.max_completion_tokens(2560), 8192)
+        self.assertEqual(llm_catalog.max_completion_tokens(7680), 8192)
         self.assertEqual(llm_catalog.max_completion_tokens(100000), 8192)
+        self.assertEqual(llm_catalog.max_completion_tokens(100000, "qwen/qwen3.8-27b"), 8192)
 
     def test_negative_is_treated_as_zero(self):
         self.assertEqual(llm_catalog.max_completion_tokens(-5), 512)
