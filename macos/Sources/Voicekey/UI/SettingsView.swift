@@ -1855,6 +1855,18 @@ private struct DictionaryTab: View {
                 }
             }
 
+            // 辞書の言葉を認識エンジンへ先に渡すスイッチ（2026-12-01 本人指示）。
+            // 一覧より上に置く（一覧は件数で伸びるので、下に置くとスイッチの位置が動く）
+            Section {
+                Toggle(isOn: $config.recognitionHintsEnabled) {
+                    SettingRowLabel(
+                        title: "辞書の言葉を認識エンジンにも渡す",
+                        detail: "「直したい表記」を、文字起こしの前に単語リストとして渡します。最初からその言葉として聞き取りやすくなります。"
+                            + "渡せるのは Soniox・OpenAI・Groq です。Soniox と OpenAI は渡した言葉の分だけ料金が増えます（Groq は無料）。"
+                    )
+                }
+            }
+
             Section("登録済みの置き換え（\(config.replacements.count) 件）") {
                 if config.replacements.isEmpty {
                     // 空状態の案内（待ち/未設定をユーザーが判別できるようにする）

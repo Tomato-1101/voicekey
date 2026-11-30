@@ -1406,7 +1406,8 @@ final class AppController: ObservableObject {
         // 開始できなければ（キー無し等）chunkHandler を張らないため REST 経路に自動フォールバック。
         // chunkHandler は録音開始前に張る必要がある（最初のチャンクを取りこぼさない）
         if config.streamingEnabled, let stream = Self.makeLiveTranscriber(
-            backend: slot.backend, model: slot.model, language: config.language, prompt: slot.prompt) {
+            backend: slot.backend, model: slot.model, language: config.language, prompt: slot.prompt,
+            terms: hintTerms(for: slot.backend)) {
             // personal（個人用最速版）: ストリーミングの暫定（interim）テキストを HUD に
             // ライブ字幕として逐次表示する（喋りながら見せる）。onInterim は URLSession の
             // 受信キューから来るためメインへホップする。確定入力（貼付）は従来どおり。
@@ -1917,7 +1918,7 @@ final class AppController: ObservableObject {
     /// ライブ非対応のバックエンド（groq / elevenlabs / openai / azureMAI）は nil＝REST 経路で処理する。
     /// 生成しただけでは接続しない（呼び出し側が start() の成否でフォールバックを判断する）。
     private static func makeLiveTranscriber(
-        backend: Backend, model: String, language: String, prompt: String
+        backend: Backend, model: String, language: String, prompt: String, terms: [String]
     ) -> (any LiveTranscribing)? {
         switch backend {
         case .deepgram:
@@ -1925,7 +1926,7 @@ final class AppController: ObservableObject {
         case .openaiLive:
             return OpenAILiveTranscriber(model: model, language: language)
         case .soniox:
-            return SonioxLiveTranscriber(model: model, language: language, prompt: prompt)
+            return SonioxLiveTranscriber(model: model, language: language, prompt: prompt, terms: terms)
         case .appleLocal:
             // オンデバイス（SpeechAnalyzer）。macOS 26 未満では選択肢に出ないが、
             // 旧 OS に保存値が残っていた場合は nil＝REST 経路でエラー文言を出す。
@@ -2462,22 +2463,32 @@ final class AppController: ObservableObject {
         Task.detached(priority: .utility) { _ = Keychain.apiKey(for: .elevenlabs) }
     }
 
+    /// 認識エンジンへ渡す単語リスト（辞書の変換先）。
+    /// 設定のスイッチがオフのとき・渡せないエンジンのときは空＝今までと同じ内容を送る
+    private func hintTerms(for backend: Backend) -> [String] {
+        guard config.recognitionHintsEnabled, RecognitionHints.supports(backend) else { return [] }
+        return RecognitionHints.terms(from: config.replacements)
+    }
+
     private func rebuildTranscribers() {
         for slotId in [1, 2] {
             let slot = config.slot(slotId)
             let existing = transcribers[slotId]
+            let terms = hintTerms(for: slot.backend)
             // 設定が変わっていなければそのまま使う（URLSession の接続を維持）。
             // 変わったときは書き換えずに新しく作る。録音中・処理中の録音は開始時の Transcriber を
             // 握っているので、書き換えると進行中の録音にまで新しいモデル・言語・プロンプトが効いてしまう
             if let existing, existing.hasSameConfig(
-                backend: slot.backend, model: slot.model, language: config.language, prompt: slot.prompt) {
+                backend: slot.backend, model: slot.model, language: config.language, prompt: slot.prompt,
+                terms: terms) {
                 continue
             } else {
                 transcribers[slotId] = Transcriber(
                     backend: slot.backend,
                     model: slot.model,
                     language: config.language,
-                    prompt: slot.prompt
+                    prompt: slot.prompt,
+                    terms: terms
                 )
             }
         }

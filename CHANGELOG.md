@@ -2,6 +2,28 @@
 
 voicekeyの変更履歴を記録するファイルです。
 
+## [Unreleased] - 2026-12-01
+
+### Added（Mac・Windows）
+- **辞書の言葉を認識エンジンにも渡す**スイッチ（設定 › 辞書。既定オフ）。辞書の「直したい表記」を、文字起こしの前に単語リストとして渡す。
+  聞き間違えた後で置き換えるのに加えて、最初からその言葉として聞き取りやすくする。通信の回数は増えない。
+  - 渡せるエンジンだけに渡す: Soniox は `context.terms`、OpenAI（gpt-transcribe）は `keywords[]`、Groq は `prompt` の後ろ。
+    OpenAI ライブ・ElevenLabs・Microsoft MAI・Apple ローカルには何も足さない（ElevenLabs の keyterms は 20% の追加料金なので入れていない）。
+  - Soniox と OpenAI は渡した言葉の分だけ料金が増えるので、既定はオフ（Groq は無料）。
+  - 渡すのは有効な行の変換先だけ（重複なし・上から順）。空・41 文字以上・数字や記号だけ・改行やタブなどの制御文字や `@` `://` `<` `>` を含む語は渡さない。
+  - 上限: Soniox はプロンプトと合わせて 6000 バイト、OpenAI は合計 2000 バイト、Groq は指示と合わせて 896 バイトまで（入る分だけ渡す）。
+    Soniox と OpenAI は 1 語ごとに 4 バイト上乗せして数える（短い語が大量にあっても件数が膨らまないように）。
+  - 実際の Groq での結果（見本の音声 8.2 秒・3 回ずつ）: 「グロック」→「Groq」、「キャディ」→「Caddy」になった。「ボイスキー」「ソニオックス」は直らず
+    （辞書の置き換えがそのまま効く）。待ち時間は渡さないとき 426ms・渡したとき 370ms（中央値）で、差は見えない。
+
+### Fixed（Mac・Windows）
+- Groq で、録音キーのプロンプトが長い（指示と合わせて 896 バイトを超える）と HTTP 400 で文字起こしごと失敗していた。上限に収まるよう後ろを切って送る。
+
+### Technical Details
+- **Mac**: `Core/RecognitionHints.swift` 新設。`Transcriber`・`SonioxLiveTranscriber` に `terms`、`ConfigStore.recognitionHintsEnabled`、`AppController.hintTerms(for:)`。
+- **Windows**: `core/recognition_hints.py` 新設。`ApiTranscriber`・`SonioxStreamer`・`SonioxTranscriber`・`create_transcriber`・`create_streamer` に `terms`、
+  `settings.yaml` の `recognition_hints_enabled`、`VoicekeyApp._hint_terms`。
+
 ## [2.7.0] - 2026-11-30
 
 ### Added（Mac・Windows）

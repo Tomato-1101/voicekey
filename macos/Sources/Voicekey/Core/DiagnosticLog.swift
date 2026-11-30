@@ -375,6 +375,7 @@ enum SettingsChangeLog {
         s["historySyncEnabled"] = "\(c.historySyncEnabled)"
         s["historySyncURL"] = "長さ\(c.historySyncURL.count)"
         s["numeralNormalizeEnabled"] = "\(c.numeralNormalizeEnabled)"
+        s["recognitionHintsEnabled"] = "\(c.recognitionHintsEnabled)"
         s["numeralConvertCounter"] = "\(c.numeralConvertCounter)"
         s["symbolRemovalEnabled"] = "\(c.symbolRemovalEnabled)"
         s["symbolKeepGroups"] = c.symbolKeepGroups.joined(separator: ",")

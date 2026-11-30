@@ -93,6 +93,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # 貼り付け直前で from→to を機械置換する（API を通さないので遅延ゼロ）。
     # 各要素: {"from": 置換元, "to": 置換先, "enabled": 有効か}
     "replacements": [],
+    # 辞書の言葉（変換先）を認識エンジンにも単語リストとして渡すか（Mac 版 recognitionHintsEnabled と同義）。
+    # Soniox と OpenAI は渡した言葉の分だけ料金がかかるので既定はオフ（オンにするのは本人）
+    "recognition_hints_enabled": False,
 
     # 数字入力の正規化（numeral_normalizer・Mac 版 ConfigStore と同義）。
     # numeral_normalize_enabled: マスター（False で完全パススルー）

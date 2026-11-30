@@ -118,6 +118,8 @@ final class SonioxLiveTranscriber: LiveTranscribing, @unchecked Sendable {
     private let model: String
     private let language: String
     private let prompt: String
+    /// 辞書から取った単語リスト（context.terms として渡す。空なら送らない）
+    private let terms: [String]
     /// 明示された接続先（テストのローカルサーバー）。nil なら API キーからリージョンを判定して決める
     private let endpoint: URL?
     /// 録音のたびに URLSession を作って invalidate すると CFNetwork 側のオブジェクトが
@@ -147,10 +149,11 @@ final class SonioxLiveTranscriber: LiveTranscribing, @unchecked Sendable {
     /// 行動ログ用の接続計測（接続確立・最初の送信/結果・終わり方を 1 行にまとめる）
     let sessionLog: LiveSessionLog? = LiveSessionLog(provider: "soniox")
 
-    init(model: String, language: String, prompt: String, endpoint: URL? = nil) {
+    init(model: String, language: String, prompt: String, terms: [String] = [], endpoint: URL? = nil) {
         self.model = model
         self.language = language
         self.prompt = prompt
+        self.terms = terms
         self.endpoint = endpoint
     }
 
@@ -162,7 +165,9 @@ final class SonioxLiveTranscriber: LiveTranscribing, @unchecked Sendable {
     /// 接続直後に送る設定 JSON（テストから組み立て結果を確かめるため static に切り出している）。
     /// 言語が空（設定の「自動判定」）なら language_hints 自体を送らない＝Soniox の自動判定に任せる。
     /// language_hints_strict は送らない＝ヒント外の言語（英単語の混在など）も認識させる。
-    static func configJSON(apiKey: String, model: String, language: String, prompt: String) -> String {
+    static func configJSON(
+        apiKey: String, model: String, language: String, prompt: String, terms: [String] = []
+    ) -> String {
         let lang = language.trimmingCharacters(in: .whitespaces)
         var payload: [String: Any] = [
             "api_key": apiKey,
@@ -173,10 +178,14 @@ final class SonioxLiveTranscriber: LiveTranscribing, @unchecked Sendable {
         ]
         if !lang.isEmpty { payload["language_hints"] = [lang] }
         let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedPrompt.isEmpty {
-            // 固有名詞・専門用語のヒント（スロットのプロンプトをそのまま文脈として渡す）
-            payload["context"] = ["text": trimmedPrompt]
-        }
+        var context: [String: Any] = [:]
+        // 固有名詞・専門用語のヒント（スロットのプロンプトをそのまま文脈として渡す）
+        if !trimmedPrompt.isEmpty { context["text"] = trimmedPrompt }
+        // 辞書の言葉は terms（書いたとおりのつづりで出させる単語リスト）で渡す。
+        // context 全体に上限があり、超えると認識ごと失敗するので収まる分だけにする
+        let fittedTerms = RecognitionHints.sonioxTerms(terms, prompt: trimmedPrompt)
+        if !fittedTerms.isEmpty { context["terms"] = fittedTerms }
+        if !context.isEmpty { payload["context"] = context }
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
               let json = String(data: data, encoding: .utf8) else { return "" }
         return json
@@ -254,7 +263,7 @@ final class SonioxLiveTranscriber: LiveTranscribing, @unchecked Sendable {
         // 設定・退避 PCM（・終端）を送信キューへ積み切る。積むだけなので lock はすぐ外れる
         task.resume()
         let sessionLog = self.sessionLog
-        task.send(.string(Self.configJSON(apiKey: key, model: model, language: language, prompt: prompt))) { error in
+        task.send(.string(Self.configJSON(apiKey: key, model: model, language: language, prompt: prompt, terms: terms))) { error in
             if let error {
                 log.error("Soniox: 設定送信エラー: \(error.localizedDescription)")
                 sessionLog?.sendFailed(error, what: "設定")

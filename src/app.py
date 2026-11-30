@@ -57,7 +57,7 @@ from .core import text_formatter
 from .core.api_transcriber import create_transcriber
 from .core.streaming_transcriber import SonioxTranscriber, create_streamer, resolve_replay
 from .core import media_ducker
-from .core import numeral_normalizer, symbol_filter
+from .core import numeral_normalizer, recognition_hints, symbol_filter
 from .core import sound_fx
 from .core.audio_preprocess import preprocess as preprocess_audio
 from .core.text_utils import join_segments
@@ -167,6 +167,7 @@ class HotkeySlot:
         api_prompt: API プロンプト
         format_enabled: 貼り付け前に LLM テキスト整形を行うか
         transcriber: このスロット用のトランスクライバ（録音後にまとめて送る経路・退避先）
+        hint_terms: 認識エンジンへ渡す単語リスト（辞書の変換先。スイッチがオフ・未対応のエンジンなら空）
     """
     slot_id: int
     hotkey: str
@@ -177,6 +178,7 @@ class HotkeySlot:
     api_prompt: str
     format_enabled: bool
     transcriber: ApiTranscriber
+    hint_terms: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -598,8 +600,13 @@ class VoicekeyApp(QObject):
             backend = engines.normalize_id(cfg.get("backend", ""))
             model = engines.normalize_model(backend, cfg.get("api_model", ""))
             prompt = cfg.get("api_prompt", "")
+            # 辞書の言葉を認識エンジンにも渡す（スイッチがオンで、渡せるエンジンのときだけ）。
+            # スロットは設定が変わるたびに作り直すので、辞書やスイッチの変更は次の録音から効く
+            hint_terms = self._hint_terms(backend)
 
-            transcriber = create_transcriber(backend, model, language=language, prompt=prompt)
+            transcriber = create_transcriber(
+                backend, model, language=language, prompt=prompt, terms=hint_terms
+            )
             if not transcriber.is_available():
                 logger.warning(
                     f"ホットキー{slot_id}: {engines.engine(backend).name} の API キーが未設定です"
@@ -614,11 +621,28 @@ class VoicekeyApp(QObject):
                 backend=backend,
                 api_model=model,
                 api_prompt=prompt,
+                hint_terms=hint_terms,
                 format_enabled=bool(cfg.get("format_enabled", False)),
                 transcriber=transcriber,
             )
             logger.info(f"ホットキー{slot_id}: {hotkey} ({mode}) -> {backend}/{model}")
         return slots
+
+    def _hint_terms(self, backend: str) -> List[str]:
+        """
+        認識エンジンへ渡す単語リスト（辞書の変換先）を返す。
+
+        設定のスイッチがオフのとき・渡せないエンジンのときは空＝今までと同じ内容を送る
+        （Soniox と OpenAI は渡した言葉の分だけ料金がかかるので、既定はオフ）。
+
+        Args:
+            backend: エンジン id
+        """
+        if not bool(self._config.get("recognition_hints_enabled", False)):
+            return []
+        if not recognition_hints.supports(backend):
+            return []
+        return recognition_hints.terms(self._config.get("replacements", []) or [])
 
     def _build_handsfree_transcriber(self) -> ElevenLabsTranscriber:
         """ハンズフリー(toggle 実効)録音で groq スロットの代わりに使う EL(scribe_v1) を作る。
@@ -1065,6 +1089,7 @@ class VoicekeyApp(QObject):
                 slot.api_model,
                 language=self._config.get("language", "ja"),
                 prompt=slot.api_prompt,
+                terms=slot.hint_terms,
                 on_interim=self._make_interim_handler(),  # 受信スレッド → シグナルでメインへ
             )
             if stream.start():

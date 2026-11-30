@@ -97,9 +97,17 @@ final class Transcriber: @unchecked Sendable {
 
     /// Whisper へ送る文字起こしプロンプトを組み立てる（数字 style ヒント + ユーザー設定プロンプト）。
     /// release はプロンプト非選択＝userPrompt は空なので style ヒントのみになる。純関数（テスト用）。
-    static func whisperPrompt(userPrompt: String) -> String {
+    /// terms は辞書から取った単語リスト（Groq だけ渡す。Whisper は prompt に出てきたつづりに寄せる）。
+    /// Groq は prompt が 896 バイトを 1 バイトでも超えると認識ごと失敗するので、言葉は収まる分だけ足し、
+    /// 利用者のプロンプトだけで超えるときは後ろを切る（切らないと毎回の録音が失敗する）。
+    /// forGroq=false（旧 OpenAI Whisper 系）は上限が違うので、今までどおり何も足さず切りもしない。
+    static func whisperPrompt(userPrompt: String, terms: [String] = [], forGroq: Bool = true) -> String {
         let user = userPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        return user.isEmpty ? numeralStyleHint : numeralStyleHint + " " + user
+        let base = user.isEmpty ? numeralStyleHint : numeralStyleHint + " " + user
+        guard forGroq else { return base }
+        let limit = RecognitionHints.groqPromptByteLimit
+        return RecognitionHints.truncated(
+            RecognitionHints.appending(terms, to: base, byteLimit: limit), byteLimit: limit)
     }
 
     let backend: Backend
@@ -140,9 +148,16 @@ final class Transcriber: @unchecked Sendable {
     }
 
     /// 指定の構成と同じか（設定変更時に作り直すかの判定。同じなら接続を維持して使い回す）
-    func hasSameConfig(backend: Backend, model: String, language: String, prompt: String) -> Bool {
-        self.backend == backend && self.model == model && self.language == language && self.prompt == prompt
+    func hasSameConfig(
+        backend: Backend, model: String, language: String, prompt: String, terms: [String] = []
+    ) -> Bool {
+        self.backend == backend && self.model == model && self.language == language
+            && self.prompt == prompt && self.terms == terms
     }
+
+    /// 認識エンジンへ渡す単語リスト（辞書の変換先。スイッチがオフ・未対応のエンジンなら空）。
+    /// 変わったときは AppController が Transcriber ごと作り直すので、途中で書き換えない
+    let terms: [String]
 
     private let configLock = NSLock()
     private var _model: String
@@ -183,11 +198,12 @@ final class Transcriber: @unchecked Sendable {
         }
     }
 
-    init(backend: Backend, model: String, language: String, prompt: String) {
+    init(backend: Backend, model: String, language: String, prompt: String, terms: [String] = []) {
         self.backend = backend
         self._model = model
         self._language = language
         self._prompt = prompt
+        self.terms = terms
 
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 20
@@ -420,7 +436,7 @@ final class Transcriber: @unchecked Sendable {
     private func transcribeSonioxReplay(
         samples: [Float], apiKey: String, onEnding: ((LiveEnding) -> Void)? = nil
     ) async throws -> String {
-        let session = SonioxLiveTranscriber(model: model, language: language, prompt: prompt)
+        let session = SonioxLiveTranscriber(model: model, language: language, prompt: prompt, terms: terms)
         guard session.start(apiKey: apiKey) else {
             throw TranscriptionError(message: Self.missingKeyMessage(for: backend), needsApiKey: true)
         }
@@ -636,13 +652,19 @@ final class Transcriber: @unchecked Sendable {
             // 数字の表記はアプリ側の NumeralNormalizer が半角へ直す
             let user = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
             if !user.isEmpty { form.field("prompt", user) }
+            // 辞書の言葉は keywords[] で渡す（gpt-transcribe だけが受け付ける。1 語ずつ繰り返す形）。
+            // OpenAI ライブが REST へ落ちたときもここを通るが、そのときは terms が空なので何も足さない
+            if backend == .openai {
+                for keyword in RecognitionHints.openAIKeywords(terms) { form.field("keywords[]", keyword) }
+            }
         } else {
             form.field("response_format", "text")
             form.field("temperature", "0")
             if !language.isEmpty { form.field("language", language) }
             // Whisper 系（Groq / 旧 gpt-4o 系）は prompt の表記に追従するので、数字を半角で出させる
             // style プロンプト（＋ユーザー設定プロンプト）を常に付与する
-            form.field("prompt", Self.whisperPrompt(userPrompt: prompt))
+            // 辞書の言葉を足すのは Groq だけ（旧 OpenAI 系は prompt の上限が違い、確かめていない）
+            form.field("prompt", Self.whisperPrompt(userPrompt: prompt, terms: terms, forGroq: backend == .groq))
         }
         form.file("file", filename: audio.filename, contentType: audio.contentType, data: audio.data)
         form.apply(to: &request)

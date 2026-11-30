@@ -15,14 +15,14 @@ Groq / OpenAI / ElevenLabs / Microsoft MAI の文字起こし API を httpx で�
 import json
 import threading
 import time
-from typing import Optional, Tuple
+from typing import List, Optional, Sequence, Tuple
 from urllib.parse import urlsplit
 
 import httpx
 import numpy as np
 import numpy.typing as npt
 
-from . import engines
+from . import engines, recognition_hints
 from .audio_utils import numpy_to_wav_bytes
 from .text_utils import strip_cjk_spaces
 from ..config.constants import SAMPLE_RATE
@@ -61,6 +61,7 @@ class ApiTranscriber:
         model: 使用するモデル名
         language: 言語コード（'ja' 等、空なら API 側の自動判定）
         prompt: 文字起こしのヒントテキスト
+        terms: 辞書から取った単語リスト（空なら何も足さない）
         temperature: サンプリング温度（0.0=決定論的）
         last_api_time: 直近の API 呼び出し時間（ms、ログ用）
         allows_split: 長い録音を無音で分けて並列に送ってよいか
@@ -77,6 +78,7 @@ class ApiTranscriber:
         prompt: str = "",
         temperature: float = 0.0,
         sample_rate: int = SAMPLE_RATE,
+        terms: Sequence[str] = (),
     ) -> None:
         """
         ApiTranscriber を初期化する（ネットワークアクセスはしない）。
@@ -87,10 +89,12 @@ class ApiTranscriber:
             prompt: 文字起こしのヒントテキスト
             temperature: サンプリング温度
             sample_rate: 音声データのサンプリングレート（Hz）
+            terms: 認識エンジンへ渡す単語リスト（辞書の変換先。スイッチがオフ・未対応のエンジンなら空）
         """
         self.model = model
         self.language = language
         self.prompt = prompt
+        self.terms: List[str] = list(terms)
         self.temperature = temperature
         self.sample_rate = sample_rate
         self.last_api_time: float = 0.0
@@ -141,9 +145,18 @@ class ApiTranscriber:
 
         数字を半角で出させる固定 style ヒントを先頭に置き、ユーザー設定のプロンプト（あれば）を
         続ける（未設定なら style ヒントのみになる）。
+
+        辞書の単語リストは Groq のときだけ後ろに足す（Whisper は prompt に出てきたつづりに寄せる）。
+        Groq は prompt が 896 バイトを 1 バイトでも超えると認識ごと失敗するので、言葉は収まる分だけ足し、
+        利用者のプロンプトだけで超えるときは後ろを切る（切らないと毎回の録音が失敗する）。
         """
         user = self.prompt.strip()
-        return f"{_NUMERAL_STYLE_PROMPT} {user}" if user else _NUMERAL_STYLE_PROMPT
+        base = f"{_NUMERAL_STYLE_PROMPT} {user}" if user else _NUMERAL_STYLE_PROMPT
+        if self.engine_id != "groq":
+            # 上限が違うエンジンには、今までどおり何も足さず切りもしない
+            return base
+        limit = recognition_hints.GROQ_PROMPT_BYTE_LIMIT
+        return recognition_hints.truncated(recognition_hints.appending(self.terms, base, limit), limit)
 
     def _auth_headers(self, api_key: str) -> dict:
         """
@@ -369,6 +382,10 @@ class OpenAITranscriber(ApiTranscriber):
         user_prompt = self.prompt.strip()
         if user_prompt:
             data["prompt"] = user_prompt
+        # 辞書の言葉は keywords[] で渡す（gpt-transcribe だけが受け付ける。1 語ずつ繰り返す形）
+        keywords = recognition_hints.openai_keywords(self.terms)
+        if keywords:
+            data["keywords[]"] = keywords
 
         resp = self._post(
             client,
@@ -545,7 +562,13 @@ _REST_CLASSES = {
 _OPENAI_LIVE_FALLBACK_MODEL = "gpt-transcribe"
 
 
-def create_transcriber(engine_id: str, model: str, language: str = "ja", prompt: str = ""):
+def create_transcriber(
+    engine_id: str,
+    model: str,
+    language: str = "ja",
+    prompt: str = "",
+    terms: Sequence[str] = (),
+):
     """
     エンジン id から、録音をまとめて文字起こしするクライアントを作る。
 
@@ -557,14 +580,17 @@ def create_transcriber(engine_id: str, model: str, language: str = "ja", prompt:
         model: モデル名
         language: 言語コード
         prompt: 文字起こしのヒントテキスト
+        terms: 認識エンジンへ渡す単語リスト（渡せないエンジンでは使わない）
 
     Returns:
         transcribe / prewarm / is_available / close を持つクライアント
     """
+    # 呼び出し側の条件が漏れても、渡せないエンジン（OpenAI ライブの退避先を含む）には足さない
+    words = list(terms) if recognition_hints.supports(engine_id) else []
     if engine_id == "soniox":
         # 循環 import を避けるためここで読む（streaming_transcriber はこのモジュールを使う）
         from .streaming_transcriber import SonioxTranscriber
-        return SonioxTranscriber(model, language, prompt)
+        return SonioxTranscriber(model, language, prompt, terms=words)
     if engine_id == "openai_live":
         return OpenAITranscriber(_OPENAI_LIVE_FALLBACK_MODEL, language, prompt)
-    return _REST_CLASSES[engine_id](model, language, prompt)
+    return _REST_CLASSES[engine_id](model, language, prompt, terms=words)

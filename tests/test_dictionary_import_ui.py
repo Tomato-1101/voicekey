@@ -136,6 +136,13 @@ class TestDictionaryPageTools(unittest.TestCase):
         self.addCleanup(win.deleteLater)
         return win.page("dictionary")
 
+    def test_hints_switch_defaults_off_and_saves(self):
+        # 認識エンジンへ渡すスイッチは既定オフ（料金が増えるエンジンがあるので、オンにするのは本人）
+        page = self._page()
+        self.assertFalse(page.hints_switch.isChecked())
+        page.hints_switch.setChecked(True)
+        self.assertIs(self.cm.get("recognition_hints_enabled"), True)
+
     def test_suggestion_with_empty_history_does_not_copy(self):
         page = self._page()
         page.suggest_button.click()

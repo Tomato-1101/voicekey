@@ -26,13 +26,13 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import httpx
 import numpy as np
 import numpy.typing as npt
 
-from . import engines
+from . import engines, recognition_hints
 from .api_transcriber import TranscriptionError
 from .text_utils import strip_cjk_spaces
 from ..config.constants import SAMPLE_RATE
@@ -276,6 +276,7 @@ class StreamingTranscriber:
         prompt: str = "",
         on_interim: Optional[Callable[[str], None]] = None,
         queue_max: int = _SEND_QUEUE_MAX,
+        terms: Sequence[str] = (),
     ) -> None:
         """
         セッションを初期化する（ネットワークアクセスはしない）。
@@ -286,10 +287,12 @@ class StreamingTranscriber:
             prompt: 認識のヒント（固有名詞など）
             on_interim: 途中経過の更新コールバック
             queue_max: 送信キューの上限（0 で無制限。録音全体を流し直すときに使う）
+            terms: 辞書から取った単語リスト（Soniox だけが使う。空なら送らない）
         """
         self.model = model
         self.language = language
         self.prompt = prompt
+        self.terms: List[str] = list(terms)
         self.on_interim = on_interim
         self.failure_reason: str = ""
 
@@ -679,8 +682,17 @@ class SonioxStreamer(StreamingTranscriber):
         }
         if self.language:
             config["language_hints"] = [self.language]
-        if self.prompt.strip():
-            config["context"] = {"text": self.prompt.strip()}
+        context: dict = {}
+        prompt = self.prompt.strip()
+        if prompt:
+            context["text"] = prompt
+        # 辞書の言葉は terms（書いたとおりのつづりで出させる単語リスト）で渡す。
+        # context 全体に上限があり、超えると認識ごと失敗するので収まる分だけにする
+        fitted = recognition_hints.soniox_terms(self.terms, prompt)
+        if fitted:
+            context["terms"] = fitted
+        if context:
+            config["context"] = context
         return [json.dumps(config)]
 
     def _encode(self, samples: npt.NDArray[np.float32]) -> list:
@@ -867,6 +879,7 @@ def create_streamer(
     language: str = "ja",
     prompt: str = "",
     on_interim: Optional[Callable[[str], None]] = None,
+    terms: Sequence[str] = (),
 ) -> StreamingTranscriber:
     """
     エンジン id からリアルタイム文字起こしのセッションを作る。
@@ -877,11 +890,13 @@ def create_streamer(
         language: 言語コード
         prompt: 認識のヒント
         on_interim: 途中経過の更新コールバック
+        terms: 認識エンジンへ渡す単語リスト（Soniox だけに渡す）
 
     Returns:
         start / send / finish / cancel を持つセッション
     """
-    return _STREAMER_CLASSES[engine_id](model, language, prompt, on_interim)
+    words = list(terms) if engine_id == "soniox" else []
+    return _STREAMER_CLASSES[engine_id](model, language, prompt, on_interim, terms=words)
 
 
 def resolve_replay(live: str, replayed: str, replay_completed: bool) -> Tuple[str, bool]:
@@ -921,7 +936,9 @@ class SonioxTranscriber:
     engine_id = "soniox"
     allows_split = False
 
-    def __init__(self, model: str, language: str = "ja", prompt: str = "") -> None:
+    def __init__(
+        self, model: str, language: str = "ja", prompt: str = "", terms: Sequence[str] = ()
+    ) -> None:
         """
         初期化する（ネットワークアクセスはしない）。
 
@@ -929,10 +946,12 @@ class SonioxTranscriber:
             model: モデル名
             language: 言語コード
             prompt: 認識のヒント
+            terms: 辞書から取った単語リスト（空なら送らない）
         """
         self.model = model
         self.language = language
         self.prompt = prompt
+        self.terms: List[str] = list(terms)
         self.last_api_time: float = 0.0
 
     def is_available(self) -> bool:
@@ -982,7 +1001,7 @@ class SonioxTranscriber:
 
         started = time.perf_counter()
         # 録音を一気に積むので、キューの上限は外す（上限があると長い録音で必ずあふれる）
-        session = SonioxStreamer(self.model, self.language, self.prompt, queue_max=0)
+        session = SonioxStreamer(self.model, self.language, self.prompt, queue_max=0, terms=self.terms)
         if not session.start():
             raise TranscriptionError("Soniox に接続できませんでした（ネットワークを確認してください）")
         for offset in range(0, len(audio_data), _SONIOX_RESEND_CHUNK):

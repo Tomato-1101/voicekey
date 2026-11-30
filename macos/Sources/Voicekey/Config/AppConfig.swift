@@ -324,6 +324,9 @@ final class ConfigStore: ObservableObject {
     @Published var historySyncURL: String
     /// 数字入力の正規化を行うか（マスター。false なら完全パススルー）
     @Published var numeralNormalizeEnabled: Bool
+    /// 辞書の言葉（変換先）を認識エンジンにも単語リストとして渡すか。
+    /// Soniox と OpenAI は渡した言葉の分だけ料金がかかるので既定はオフ（オンにするのは本人）
+    @Published var recognitionHintsEnabled: Bool
     /// 単独漢数字＋助数詞（三時→3時）も変換するか（位取り≥2 はマスターのみで常時変換）
     @Published var numeralConvertCounter: Bool
     /// 数字に変換しない語（数字漢字で始まる語をラン先頭にアンカー照合して守る）
@@ -445,6 +448,7 @@ final class ConfigStore: ObservableObject {
         static let historySyncEnabled = "historySyncEnabled"
         static let historySyncURL = "historySyncURL"
         static let numeralNormalizeEnabled = "numeralNormalizeEnabled"
+        static let recognitionHintsEnabled = "recognitionHintsEnabled"
         static let numeralConvertCounter = "numeralConvertCounter"
         static let skipFormatForAI = "skipFormatForAI"
         static let numeralProtectWords = "numeralProtectWords"
@@ -546,6 +550,7 @@ final class ConfigStore: ObservableObject {
         // 数字入力: マスター・助数詞は既定 ON。保護リストは未保存ならシード、
         // 保存済みなら空配列も含めそのまま尊重する（repasteKey と同じ「未保存判定」方式）
         numeralNormalizeEnabled = defaults.object(forKey: Keys.numeralNormalizeEnabled) as? Bool ?? true
+        recognitionHintsEnabled = defaults.object(forKey: Keys.recognitionHintsEnabled) as? Bool ?? false
         numeralConvertCounter = defaults.object(forKey: Keys.numeralConvertCounter) as? Bool ?? true
         // 記号の自動削除: マスターは既定 ON。残すグループは未保存なら既定の4つ、保存済みなら空配列も尊重する
         symbolRemovalEnabled = defaults.object(forKey: Keys.symbolRemovalEnabled) as? Bool ?? true
@@ -615,6 +620,7 @@ final class ConfigStore: ObservableObject {
         $historySyncEnabled.dropFirst().sink { [weak self] in self?.defaults.set($0, forKey: Keys.historySyncEnabled) }.store(in: &cancellables)
         $historySyncURL.dropFirst().sink { [weak self] in self?.defaults.set($0, forKey: Keys.historySyncURL) }.store(in: &cancellables)
         $numeralNormalizeEnabled.dropFirst().sink { [weak self] in self?.defaults.set($0, forKey: Keys.numeralNormalizeEnabled) }.store(in: &cancellables)
+        $recognitionHintsEnabled.dropFirst().sink { [weak self] in self?.defaults.set($0, forKey: Keys.recognitionHintsEnabled) }.store(in: &cancellables)
         $numeralConvertCounter.dropFirst().sink { [weak self] in self?.defaults.set($0, forKey: Keys.numeralConvertCounter) }.store(in: &cancellables)
         $symbolRemovalEnabled.dropFirst().sink { [weak self] in self?.defaults.set($0, forKey: Keys.symbolRemovalEnabled) }.store(in: &cancellables)
         $symbolKeepGroups.dropFirst().sink { [weak self] in self?.defaults.set($0, forKey: Keys.symbolKeepGroups) }.store(in: &cancellables)

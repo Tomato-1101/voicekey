@@ -119,6 +119,7 @@ class DictionaryPage(SettingsPage):
         self._loading = False
 
         self._build_tools()
+        self._build_hints()
 
         # 空のときの案内と一覧は同じ場所に重ね、どちらかを見せる（行の出し入れで下部が動かないように）
         self.stack = QStackedWidget()
@@ -161,6 +162,7 @@ class DictionaryPage(SettingsPage):
         self._build(self._saved_rules())
         self._load_symbols()
         self.symbol_switch.toggled.connect(self._on_symbol_toggled)
+        self.hints_switch.toggled.connect(self._on_hints_toggled)
         for switch in self.keep_switches.values():
             switch.toggled.connect(self._save_keep_groups)
 
@@ -256,6 +258,24 @@ class DictionaryPage(SettingsPage):
         QApplication.clipboard().setText(text)
         self.suggest_message.show_message(dictionary_suggestion.copied_message(count), "ok")
 
+    # ----- 辞書の言葉を認識エンジンにも渡す（Mac 版と同じ文言・同じ位置） -----
+
+    def _build_hints(self) -> None:
+        """「辞書の言葉を認識エンジンにも渡す」のスイッチを一覧の上に置く（既定はオフ）。"""
+        group = self.add_group()
+        self.hints_switch = Switch()
+        group.add_row(SettingRow(
+            "辞書の言葉を認識エンジンにも渡す",
+            "「直したい表記」を、文字起こしの前に単語リストとして渡します。"
+            "最初からその言葉として聞き取りやすくなります。渡せるのは Soniox・OpenAI・Groq です。"
+            "Soniox と OpenAI は渡した言葉の分だけ料金が増えます（Groq は無料）。",
+            self.hints_switch,
+        ))
+
+    def _on_hints_toggled(self, value: bool) -> None:
+        if not self._loading:
+            self.ctx.commit({"recognition_hints_enabled": value})
+
     # ----- 記号（Mac の 辞書と数字 › 記号 と同じ中身） -----
 
     def _build_symbols(self) -> None:
@@ -280,9 +300,10 @@ class DictionaryPage(SettingsPage):
             self.keep_switches[gid] = switch
 
     def _load_symbols(self) -> None:
-        """保存されている記号の設定を画面へ写す（保存はしない）。"""
+        """保存されているスイッチ（認識エンジンへ渡す・記号）の設定を画面へ写す（保存はしない）。"""
         self._loading = True
         try:
+            self.hints_switch.setChecked(bool(self.ctx.get("recognition_hints_enabled", False)))
             enabled = bool(self.ctx.get("symbol_removal_enabled", True))
             self.symbol_switch.setChecked(enabled)
             keep = self.ctx.get("symbol_keep_groups", None)

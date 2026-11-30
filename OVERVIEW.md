@@ -56,6 +56,7 @@ Mac はメニューバー常駐、Windows はタスクトレイ常駐。文字�
 | ダブルタップ Enter | ホットキーを素早く 2 回 → 貼り付け後に Enter（送信） | ✅ | ✅ |
 | テキスト整形 | 文字起こし後に Groq で整文（§3 参照・トグルで ON/OFF） | ✅ | ✅ |
 | ユーザー辞書（確定置換） | 貼り付け直前に from→to を機械置換（設定「辞書と数字」ページで編集・部分一致・ローカル処理＝遅延ゼロ）。テキスト（1 行 1 件 `聞き取られた表記 → 直したい表記`）での取り込み・書き出しと、履歴＋辞書を依頼文にしてコピーする「AI に提案をもらう」付き（アプリからは AI を呼ばない）。Mac は `voicekey://dictionary-import?path=` で取り込み画面を開ける | ✅ | ✅ |
+| 辞書の言葉を認識エンジンへ渡す | 辞書の変換先を、文字起こしの前に単語リストとして渡す（Soniox=`context.terms`・OpenAI=`keywords[]`・Groq=`prompt` の後ろ。ほかのエンジンは対象外）。既定オフ（Soniox・OpenAI は料金が増える）。設定「辞書と数字」（Win は「ユーザー辞書」）のスイッチ | ✅ | ✅ |
 | 数字変換 v2 | 貼付直前に漢数字→半角（全角半角化・裸数字列・位取り〔千二百三十四→1234〕・助数詞つき単独漢数字〔三時→3時〕）。決定的・純関数・冪等（LLM 不使用）。設定「辞書と数字」の「数字の書き方」で 2 トグル＋保護リスト編集（誤変換を防ぐ語・先頭アンカー照合） | ✅ | ✅ |
 | 記号の自動削除 | 貼付直前に「残す記号」以外の記号（！？「」（）… など 14 グループ）を消す。既定で残すのは 、。,. のみ。3.5・1,000・10:30・example.com・don't は保護。訳文・ライブ表示にも適用。設定「辞書と数字」の「記号」で編集（`SymbolFilter` / `symbol_filter.py`） | ✅ | ✅ |
 | VAD / 長文分割 / ストリーミング / 録音 HUD | 常時 ON 固定（§3） | ✅ | ✅ |
@@ -97,6 +98,7 @@ Mac はメニューバー常駐、Windows はタスクトレイ常駐。文字�
 | 文字入力（貼り付け） | `Core/Paster.swift`（復元判定は `ClipboardRestorePolicy` / `CLI/PasteRestoreTestMode.swift` が `--paste-restore-test` で実動検証） | `core/input_handler.py`（判定は `decide_restore`） |
 | VAD / マイク自動検出 / 履歴 | `Core/VoiceActivity.swift` / `MicAutoDetector.swift` / `HistoryStore.swift` | `core/vad.py` / `mic_auto_detect.py` / `history.py` |
 | 辞書の取り込み・書き出し / AI への依頼文 | `Core/DictionaryImport.swift`（`voicekey://dictionary-import` の解釈も）/ `Core/DictionarySuggestion.swift` / `UI/DictionaryImportSheet.swift` | `core/dictionary_import.py` / `core/dictionary_suggestion.py` / `ui/pages/dictionary_import_dialog.py` |
+| 辞書の言葉を認識エンジンへ渡す | `Core/RecognitionHints.swift`（選び方と上限。送るのは `Transcriber.swift` / `SonioxLiveTranscriber.swift`） | `core/recognition_hints.py`（送るのは `api_transcriber.py` / `streaming_transcriber.py`） |
 | 履歴同期（Mac ⇄ Windows） | `Core/HistorySync.swift` | `core/history_sync.py` |
 | クリップボード履歴 | `Core/ClipboardHistoryStore.swift`（changeCount のポーリング・clipboard-history.json） | `core/clipboard_history.py`（`QClipboard.dataChanged`・clipboard_history.json） |
 | 使用実績（統計・レベル） | `Core/StatsStore.swift` | `core/stats.py` |
