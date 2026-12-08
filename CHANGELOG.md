@@ -2,6 +2,20 @@
 
 voicekeyの変更履歴を記録するファイルです。
 
+## [Unreleased] - 2026-12-08
+
+### Changed（Mac のみ）
+- キーを押してから録音が始まるまでを短くした（検証モードの計測で中央値 83ms → 73〜80ms）。マイクの起動を、HUD の表示・前面アプリのアイコン取得・ライブ文字起こしの接続より先に仕掛ける。
+  録音の制御キューの優先度を上げ、前面アプリのアイコンを同じアプリの間は使い回す。
+
+### Fixed（Mac のみ）
+- ライブ文字起こしの鍵がまだ読み込まれていないと、押した直後に離した時の音声が捨てられたり、5 秒後に「録音を開始できませんでした」で止まったりすることがあった（並べ替えの途中で見つけた）。
+  鍵を起動時と設定変更時に先読みし、録音の状態を全部整えてから接続を始める。
+- ライブ文字起こしの接続に失敗した時、前の録音の末尾の音がライブ文字起こしに届かないことがあった。失敗した録音の分だけを外す。
+
+### Technical Details
+- **Mac**: `AppController.beginRecording` の順序変更・`warmLiveApiKey`、`AudioRecorder` の `ChunkRouting` に録音ごとの通し番号（`ClaimID`）と `cancelChunkClaim`、制御キューを `.userInteractive`、`FrontAppTracker.snapshotAndIcon()`。
+
 ## [2.8.0] - 2026-12-01
 
 ### Added（Mac・Windows）

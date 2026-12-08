@@ -1309,11 +1309,13 @@ final class AppController: ObservableObject {
             hud.notice("オーディオシステムの復帰を待っています")
             return
         }
-        // 操作音・メディアダッキングを撃ちっぱなしで開始（音声パイプラインは一切待たせない）
-        if config.soundEffectsEnabled { SoundFX.shared.play(.start) }
-        if config.duckMediaEnabled { MediaDucker.duck() }
-        // 貼り付け先アプリのアイコンを HUD に載せる（録音開始時点のスナップショット。emitState 前に設定）
-        hud.setAppIcon(frontApp.currentIcon())
+        // --- 最優先経路: マイクの IO 開始を他の処理（HUD 描画・アイコン取得・WebSocket 開始等）より先に仕込む ---
+        // AudioOutputUnitStart は制御キュー（別スレッド）で走るため、先にキューへ投入して
+        // 後続の HUD 表示・前面アプリ取得・ライブ接続開始をその裏で進める。
+        // 見張り・timelines・recordContext・failsafe などの状態はすべて stream.start() より前に整える
+        // （Keychain 未キャッシュ時に stream.start() 内の子プロセス待機でメインの実行ループが回り、
+        // 離鍵や開始完了が割り込み得るため）。
+        let slot = config.slot(slotId)
         recordingSlot = slotId
         // この録音の世代。ライブ系のコールバックはこれを捕まえて、前の録音のぶんを捨てる
         recordingGeneration &+= 1
@@ -1321,9 +1323,63 @@ final class AppController: ObservableObject {
         recordingEffectiveMode = effectiveMode
         self.autoEnter = autoEnter
         recordingStartedAt = ProcessInfo.processInfo.systemUptime
+
+        // 設定された入力デバイスと世代を反映（変更がなければ recorder 側では何もしない）
+        recorder.inputDeviceUID = config.inputDeviceUID
+        recorder.logGeneration = generation
+
+        // ライブ系バックエンド（Soniox / OpenAI ライブ / ローカル）かつストリーミング有効なら、
+        // 先にインスタンス生成と chunkHandler 登録だけ済ませる（recorder.start() がキュー投入前に
+        // chunkHandler を claim するため）。実際の接続開始（stream.start()）は録音状態を揃え終えた
+        // 一番後ろに回す。全ライブ実装は接続前に届いたチャンクを pending へ退避するため取りこぼしは
+        // 起きず、開始できなかったときはこの録音ぶんの claim だけ無効化する。
+        let liveStream: (any LiveTranscribing)?
+        if config.streamingEnabled {
+            liveStream = Self.makeLiveTranscriber(
+                backend: slot.backend, model: slot.model, language: config.language, prompt: slot.prompt,
+                terms: hintTerms(for: slot.backend))
+            if let stream = liveStream {
+                recorder.chunkHandler = { [weak stream] chunk in stream?.send(chunk) }
+            }
+        } else {
+            liveStream = nil
+        }
+
+        // マイク起動を最優先で仕掛ける（UI・プリウォーム・Keychain 読み等で録音開始を遅らせない）
+        let startRequestedAt = ProcessInfo.processInfo.systemUptime
+        let chunkClaim = recorder.start { [weak self] failure in
+            // 成功・失敗どちらでもメインへ返す。ウォッチドッグを止めるために
+            // 「返ってきた」こと自体を知る必要がある（成功時の遅延は増やさない＝
+            // 録音はこの時点で既に走っており、後片付けの通知にすぎない）
+            DispatchQueue.main.async {
+                self?.handleRecordStartResult(
+                    failure, slotId: slotId, generation: generation, requestedAt: startRequestedAt)
+            }
+        }
+
+        // 録音開始が返ってこない（HAL のブロックで audio-control キューごと詰まる）ケースを
+        // 見張る。ブロックそのものは防げないので、待たずに知らせて待機へ戻すのが役目。
+        // recorder.start() の直後（stream.start() 等で実行ループが回り得る処理より前）に張る
+        pendingStartGeneration = generation
+        recordStartWatchdog?.cancel()
+        recordStartWatchdog = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(StallPolicy.recordStartTimeout))
+            guard let self, !Task.isCancelled else { return }
+            self.abortStalledRecordStart(slotId: slotId, generation: generation)
+        }
+
+        // --- ここからは制御キューが IO 開始を進めている裏で実行される ---
+
+        // 貼り付け先アプリのアイコンとスナップショットを 1 回の取得で済ませ、HUD と AI 宛て判定に使う
+        // （emitState 前にアイコンを設定する元の順序は維持）
+        let frontInfo = frontApp.snapshotAndIcon()
+        hud.setAppIcon(frontInfo.icon)
         emitState()
 
-        let slot = config.slot(slotId)
+        // 操作音・メディアダッキングを撃ちっぱなしで開始（各々専用キューへ非同期投入）
+        if config.soundEffectsEnabled { SoundFX.shared.play(.start) }
+        if config.duckMediaEnabled { MediaDucker.duck() }
+
         log.info("録音開始 (スロット\(slotId), \(slot.backend.rawValue, privacy: .public)\(autoEnter ? ", auto_enter" : "", privacy: .public))")
         ActionLog.shared.write(
             "app",
@@ -1360,10 +1416,10 @@ final class AppController: ObservableObject {
         // 貼り付け先が AI（Claude・ChatGPT・ターミナル等）なら、この録音の整形を省く
         // （AI は言いよどみ入りでも理解できる。Groq の往復ぶん速く・安くなる）。
         // 判定は録音開始時の最前面アプリで行い、スナップショット（RecordContext）に載せる＝
-        // 貼り付け直前に問い合わせて待ち時間を足さない。前面アプリは整形が要る回だけ読む。
+        // 貼り付け直前に問い合わせて待ち時間を足さない。前面アプリは既に取得済みのスナップショットを使う。
         // 整形体験中は voicekey 自身が前面（判定先が直前のアプリになる）なので省かない
         let checksAIDestination = slotFormatEnabled && !practiceFormatOverride && config.skipFormatForAI
-        let formatTarget = checksAIDestination ? frontApp.snapshot() : nil
+        let formatTarget = checksAIDestination ? frontInfo.snapshot : nil
         let skipsFormatForAI = checksAIDestination && AIDestination.shouldSkipFormat(
             formatEnabled: slotFormatEnabled, skipForAIEnabled: config.skipFormatForAI,
             bundleID: formatTarget?.bundleID)
@@ -1398,16 +1454,51 @@ final class AppController: ObservableObject {
             translateTarget: DictationTranslation.targetLanguage
         )
 
-        // 設定された入力デバイスを反映（変更がなければ recorder 側では何もしない）
-        recorder.inputDeviceUID = config.inputDeviceUID
+        // マイク許可が外れていると無音のまま録音が進む。TCC への問い合わせを録音経路に
+        // 載せないよう、録音を仕掛けた後に別キューで確かめる（許可済みなら何も書かない）
+        DispatchQueue.global(qos: .utility).async {
+            let status = AVCaptureDevice.authorizationStatus(for: .audio)
+            guard status != .authorized else { return }
+            ActionLog.shared.write(
+                "audio", "[録音] gen=\(DiagnosticText.gen(generation)) マイク許可が未付与 status=\(status.rawValue)")
+        }
 
-        // ライブ系バックエンド（Soniox / OpenAI ライブ / ローカル）かつストリーミング有効なら
-        // WebSocket を開いて低遅延で確定テキストを得る。
-        // 開始できなければ（キー無し等）chunkHandler を張らないため REST 経路に自動フォールバック。
-        // chunkHandler は録音開始前に張る必要がある（最初のチャンクを取りこぼさない）
-        if config.streamingEnabled, let stream = Self.makeLiveTranscriber(
-            backend: slot.backend, model: slot.model, language: config.language, prompt: slot.prompt,
-            terms: hintTerms(for: slot.backend)) {
+        // 録音中に TLS 接続を事前確立して、停止後の初回 API 往復を短縮（切替時は EL 側を温める）
+        activeTranscriber?.prewarm()
+        // 整形が有効なら整形 LLM への接続も録音中に温めておく
+        if effectiveFormatEnabled {
+            formatter.prewarm()
+        }
+        // AI 宛てで整形を省いた回は理由を残す（アプリ名・bundle ID だけ。本文は出さない）。
+        // ログの書き出しは非同期だが、念のため録音を仕掛けた後に回す
+        if skipsFormatForAI {
+            ActionLog.shared.write(
+                "app",
+                "[整形] gen=\(DiagnosticText.gen(generation)) 整形=省略(AI 宛て) "
+                    + "app=\(formatTarget?.name ?? "-") bundle=\(formatTarget?.bundleID ?? "-")")
+        }
+        // 翻訳する録音なら翻訳セッションも録音中に温める（初回のモデルロードを隠す）。
+        // 訳さないときは何も生成しない＝他バックエンドのクリティカルパスに一切足さない。
+        if let recordContext { prepareTranslation(for: recordContext) }
+
+        logHotkey("押下", slot: slotId, generation: generation, event: event, handledAt: handledAt)
+
+        // 録音時間の上限（release 取りこぼし等での永久録音を防ぐ保険）
+        failsafeTask?.cancel()
+        failsafeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(kMaxRecordingSec))
+            guard let self, !Task.isCancelled, self.recordingSlot != nil else { return }
+            log.warning("録音時間が上限に達したため自動停止します")
+            self.hud.notice("録音時間の上限に達したため停止しました", isError: true)
+            self.finishRecording()
+        }
+
+        // ライブ文字起こしのコールバック結線と接続開始。
+        // 見張り・timelines・recordContext・failsafe を揃え終えた最後に呼ぶ。
+        // 鍵は起動時・設定変更時に先読みしているが、キャッシュ未ヒット時に Keychain 読みの
+        // 子プロセス待機でメインの実行ループが回っても、割り込んだ離鍵や開始完了が不完全な状態を
+        // 見ないようにするため。戻り後に世代・スロットが変わっていれば即キャンセルする。
+        if let stream = liveStream {
             // personal（個人用最速版）: ストリーミングの暫定（interim）テキストを HUD に
             // ライブ字幕として逐次表示する（喋りながら見せる）。onInterim は URLSession の
             // 受信キューから来るためメインへホップする。確定入力（貼付）は従来どおり。
@@ -1447,71 +1538,15 @@ final class AppController: ObservableObject {
                 }
             }
             stream.sessionLog?.generation = generation
-            if stream.start() {
+            let started = stream.start()
+            if started, recordingGeneration == generation, recordingSlot == slotId {
                 streamer = stream
-                recorder.chunkHandler = { [weak stream] chunk in stream?.send(chunk) }
+            } else {
+                if started { stream.cancel() }
+                // 開始できなかった・または待機中にこの録音が終わっていた場合は、
+                // 自分が引き取った分だけ無効化する（前の録音の停止フラッシュや次の録音には触らない）
+                recorder.cancelChunkClaim(chunkClaim)
             }
-        }
-
-        // マイク起動を最優先で仕掛ける（プリウォーム類は後ろに置き、
-        // メインスレッドの Keychain 読みなどで録音開始を遅らせない）
-        recorder.logGeneration = generation
-        let startRequestedAt = ProcessInfo.processInfo.systemUptime
-        recorder.start { [weak self] failure in
-            // 成功・失敗どちらでもメインへ返す。ウォッチドッグを止めるために
-            // 「返ってきた」こと自体を知る必要がある（成功時の遅延は増やさない＝
-            // 録音はこの時点で既に走っており、後片付けの通知にすぎない）
-            DispatchQueue.main.async {
-                self?.handleRecordStartResult(
-                    failure, slotId: slotId, generation: generation, requestedAt: startRequestedAt)
-            }
-        }
-        // マイク許可が外れていると無音のまま録音が進む。TCC への問い合わせを録音経路に
-        // 載せないよう、録音を仕掛けた後に別キューで確かめる（許可済みなら何も書かない）
-        DispatchQueue.global(qos: .utility).async {
-            let status = AVCaptureDevice.authorizationStatus(for: .audio)
-            guard status != .authorized else { return }
-            ActionLog.shared.write(
-                "audio", "[録音] gen=\(DiagnosticText.gen(generation)) マイク許可が未付与 status=\(status.rawValue)")
-        }
-        // 録音開始が返ってこない（HAL のブロックで audio-control キューごと詰まる）ケースを
-        // 見張る。ブロックそのものは防げないので、待たずに知らせて待機へ戻すのが役目
-        pendingStartGeneration = generation
-        recordStartWatchdog?.cancel()
-        recordStartWatchdog = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(StallPolicy.recordStartTimeout))
-            guard let self, !Task.isCancelled else { return }
-            self.abortStalledRecordStart(slotId: slotId, generation: generation)
-        }
-
-        // 録音中に TLS 接続を事前確立して、停止後の初回 API 往復を短縮（切替時は EL 側を温める）
-        activeTranscriber?.prewarm()
-        // 整形が有効なら整形 LLM への接続も録音中に温めておく
-        if effectiveFormatEnabled {
-            formatter.prewarm()
-        }
-        // AI 宛てで整形を省いた回は理由を残す（アプリ名・bundle ID だけ。本文は出さない）。
-        // ログの書き出しは非同期だが、念のため録音を仕掛けた後に回す
-        if skipsFormatForAI {
-            ActionLog.shared.write(
-                "app",
-                "[整形] gen=\(DiagnosticText.gen(generation)) 整形=省略(AI 宛て) "
-                    + "app=\(formatTarget?.name ?? "-") bundle=\(formatTarget?.bundleID ?? "-")")
-        }
-        // 翻訳する録音なら翻訳セッションも録音中に温める（初回のモデルロードを隠す）。
-        // 訳さないときは何も生成しない＝他バックエンドのクリティカルパスに一切足さない。
-        if let recordContext { prepareTranslation(for: recordContext) }
-
-        logHotkey("押下", slot: slotId, generation: generation, event: event, handledAt: handledAt)
-
-        // 録音時間の上限（release 取りこぼし等での永久録音を防ぐ保険）
-        failsafeTask?.cancel()
-        failsafeTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(kMaxRecordingSec))
-            guard let self, !Task.isCancelled, self.recordingSlot != nil else { return }
-            log.warning("録音時間が上限に達したため自動停止します")
-            self.hud.notice("録音時間の上限に達したため停止しました", isError: true)
-            self.finishRecording()
         }
     }
 
@@ -2463,6 +2498,24 @@ final class AppController: ObservableObject {
         Task.detached(priority: .utility) { _ = Keychain.apiKey(for: .elevenlabs) }
     }
 
+    /// ライブ文字起こしの開始時に Keychain の API キーを同期参照するバックエンドか
+    private static func liveBackendUsesApiKey(_ backend: Backend) -> Bool {
+        switch backend {
+        case .deepgram:
+            return EmbeddedKeys.isPersonal || !EmbeddedKeys.isDist
+        case .openaiLive, .soniox:
+            return !EmbeddedKeys.isDist
+        case .appleLocal, .groq, .elevenlabs, .openai, .azureMAI:
+            return false
+        }
+    }
+
+    /// ライブ文字起こし用の API キーを裏で一度読んでキャッシュに載せる。
+    /// 押下の経路（`stream.start()`）で `/usr/bin/security` 子プロセスを起動させないための先読み
+    private static func warmLiveApiKey(for backend: Backend) {
+        Task.detached(priority: .utility) { _ = Keychain.apiKey(for: backend) }
+    }
+
     /// 認識エンジンへ渡す単語リスト（辞書の変換先）。
     /// 設定のスイッチがオフのとき・渡せないエンジンのときは空＝今までと同じ内容を送る
     private func hintTerms(for backend: Backend) -> [String] {
@@ -2471,10 +2524,14 @@ final class AppController: ObservableObject {
     }
 
     private func rebuildTranscribers() {
+        var liveKeysToWarm: Set<Backend> = []
         for slotId in [1, 2] {
             let slot = config.slot(slotId)
             let existing = transcribers[slotId]
             let terms = hintTerms(for: slot.backend)
+            if existing?.backend != slot.backend, Self.liveBackendUsesApiKey(slot.backend) {
+                liveKeysToWarm.insert(slot.backend)
+            }
             // 設定が変わっていなければそのまま使う（URLSession の接続を維持）。
             // 変わったときは書き換えずに新しく作る。録音中・処理中の録音は開始時の Transcriber を
             // 握っているので、書き換えると進行中の録音にまで新しいモデル・言語・プロンプトが効いてしまう
@@ -2490,6 +2547,12 @@ final class AppController: ObservableObject {
                     prompt: slot.prompt,
                     terms: terms
                 )
+            }
+        }
+        // 使用中スロットのライブ文字起こし用キーを裏で先読みし、押下時に子プロセスが走らないようにする
+        if config.streamingEnabled {
+            for backend in liveKeysToWarm {
+                Self.warmLiveApiKey(for: backend)
             }
         }
         // ハンズフリー(toggle 実効)で groq スロットが使われるときに差し替える EL(scribe_v1) を常設する。

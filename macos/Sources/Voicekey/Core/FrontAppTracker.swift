@@ -26,6 +26,8 @@ final class FrontAppTracker {
     private let selfBundleID = "com.voicekey.app"
     /// 直前に前面だった「自分以外」のアプリ（自分が前面のときのフォールバック）
     private var lastNonSelf: NSRunningApplication?
+    /// 直近に取得したアプリアイコンのキャッシュ（同一アプリで連続入力する際の IconServices IPC を省く）
+    private var cachedIcon: (pid: pid_t, bundleID: String?, image: NSImage)?
 
     init() {
         // 起動直後の初期値を取り込む
@@ -63,8 +65,22 @@ final class FrontAppTracker {
         return Snapshot(bundleID: app?.bundleIdentifier, name: app?.localizedName)
     }
 
-    /// HUD 表示用のアプリアイコン（取得できなければ nil）
-    func currentIcon() -> NSImage? {
-        currentApp?.icon
+    /// 記録用のスナップショットと HUD 表示用アイコンを 1 回の前面アプリ取得でまとめて返す
+    func snapshotAndIcon() -> (snapshot: Snapshot, icon: NSImage?) {
+        let app = currentApp
+        let bundleID = app?.bundleIdentifier
+        let snap = Snapshot(bundleID: bundleID, name: app?.localizedName)
+        return (snap, icon(for: app, bundleID: bundleID))
+    }
+
+    private func icon(for app: NSRunningApplication?, bundleID: String?) -> NSImage? {
+        guard let app else { return nil }
+        let pid = app.processIdentifier
+        if let cached = cachedIcon, cached.pid == pid, cached.bundleID == bundleID {
+            return cached.image
+        }
+        guard let image = app.icon else { return nil }
+        cachedIcon = (pid, bundleID, image)
+        return image
     }
 }

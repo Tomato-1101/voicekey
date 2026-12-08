@@ -76,17 +76,31 @@ final class BufferAvailability {
 /// - stop は稼働しか外さないので、次の録音が張った保留を前の stop が消さない。次の録音の稼働入りは
 ///   制御キュー上で前の stop より後に並ぶので、前の録音の音も次の送り先へ流れない。
 /// - 解除（nil）は保留・稼働の両方を外し、引き取り済みで開始待ちの分も無効にする（キャンセル経路）。
+/// - 個別取消（cancel）は自分が引き取った 1 件だけ無効にし、前の録音の稼働中（停止フラッシュ中）や
+///   次の録音の保留には触らない。
 ///
 /// 自前のロックは持たない（AudioRecorder.stateLock の下で操作する）。
 struct ChunkRouting<Handler> {
-    /// 引き取った送り先と、引き取った時点の解除回数
+    /// 引き取った送り先を識別する通し番号（呼び出し側がこの録音分だけ取り消すときの鍵）
+    struct ClaimID: Equatable, Hashable {
+        fileprivate let rawValue: UInt64
+    }
+
+    /// 引き取った送り先と、引き取った時点の通し番号・解除回数
     struct Claim {
+        let id: ClaimID
         let handler: Handler?
         fileprivate let cancelCount: Int
     }
 
     private(set) var pending: Handler?
     private(set) var active: Handler?
+    /// 現在稼働中の送り先の通し番号（active が nil のときは nil）
+    private var activeID: ClaimID?
+    /// 次に発行する通し番号
+    private var nextID: UInt64 = 0
+    /// 個別に取り消された（まだ activate されていない）claim の通し番号
+    private var cancelledIDs: Set<ClaimID> = []
     /// 解除（nil）の回数。引き取った後に解除されたかを activate で見分ける
     private var cancelCount = 0
 
@@ -97,6 +111,8 @@ struct ChunkRouting<Handler> {
         } else {
             pending = nil
             active = nil
+            activeID = nil
+            cancelledIDs.removeAll()
             cancelCount += 1
         }
     }
@@ -104,17 +120,38 @@ struct ChunkRouting<Handler> {
     /// main（start の呼び出し時）: 保留を引き取る。以後の set はこの録音に影響しない
     mutating func claim() -> Claim {
         defer { pending = nil }
-        return Claim(handler: pending, cancelCount: cancelCount)
+        nextID &+= 1
+        return Claim(id: ClaimID(rawValue: nextID), handler: pending, cancelCount: cancelCount)
+    }
+
+    /// main: 自分が引き取った 1 件だけ無効にする。
+    /// 既に稼働中ならその番号に一致するときだけ外し、まだ activate 前なら activate 時に稼働へ入れない。
+    /// 前の録音の稼働中送り先や次の録音の保留には触らない
+    mutating func cancel(_ claimID: ClaimID) {
+        if activeID == claimID {
+            active = nil
+            activeID = nil
+            return
+        }
+        cancelledIDs.insert(claimID)
     }
 
     /// 制御キュー（start の成功時）: 引き取った送り先を稼働にする。引き取った後に解除されていれば入れない
     mutating func activate(_ claim: Claim) {
-        active = claim.cancelCount == cancelCount ? claim.handler : nil
+        let individuallyCancelled = cancelledIDs.remove(claim.id) != nil
+        guard claim.cancelCount == cancelCount, !individuallyCancelled else {
+            active = nil
+            activeID = nil
+            return
+        }
+        active = claim.handler
+        activeID = claim.handler != nil ? claim.id : nil
     }
 
     /// 制御キュー（stop のフラッシュ後）: 稼働を外す。保留（次の録音の分）には触らない
     mutating func deactivate() {
         active = nil
+        activeID = nil
     }
 }
 
@@ -376,9 +413,20 @@ final class AudioRecorder {
     /// 録音の正常終了では nil にしない。stop が末尾（フラッシュ分）まで送ってから外す
     /// （先に外すと離鍵直前の声がストリームに届かず、最後の 2〜3 文字が欠ける）。
     /// nil の代入はキャンセル用で、保留・稼働ともに外してすべての送信を止める。
+    /// `start()` が引き取ったチャンク送り先の識別子（個別キャンセルに使う）
+    typealias ChunkClaimID = ChunkRouting<([Float]) -> Void>.ClaimID
+
     var chunkHandler: (([Float]) -> Void)? {
         get { stateLock.lock(); defer { stateLock.unlock() }; return _chunkRouting.pending }
         set { stateLock.lock(); _chunkRouting.set(newValue); stateLock.unlock() }
+    }
+
+    /// 指定した `start()` が引き取ったチャンク送り先だけを無効にする。
+    /// 前の録音の停止フラッシュ（active）や次の録音の保留（pending）には触らない
+    func cancelChunkClaim(_ id: ChunkClaimID) {
+        stateLock.lock()
+        _chunkRouting.cancel(id)
+        stateLock.unlock()
     }
 
     /// 使用する入力デバイスの UID（空ならシステム既定）。録音開始のたびに参照する
@@ -391,8 +439,9 @@ final class AudioRecorder {
     /// 呼び出し側はこれを受けて録音を確定する
     var deviceChangedHandler: (() -> Void)?
 
-    /// AU・HAL 操作を直列化するキュー（ブロックしてもここだけ）
-    private let queue = DispatchQueue(label: "com.voicekey.audio-control")
+    /// AU・HAL 操作を直列化するキュー（ブロックしてもここだけ）。
+    /// 録音開始はホットキー押下直後の最優先処理なので processQueue と同じく .userInteractive にする
+    private let queue = DispatchQueue(label: "com.voicekey.audio-control", qos: .userInteractive)
     /// 16kHz 変換・蓄積・通知を行うキュー（IO スレッドの外。HAL は叩かない）
     private let processQueue = DispatchQueue(label: "com.voicekey.audio-process", qos: .userInteractive)
 
@@ -1090,8 +1139,10 @@ final class AudioRecorder {
         }
     }
 
-    /// 録音を開始する（即座に返る。結果はコールバック。nil=成功、非 nil=失敗理由）
-    func start(completion: @escaping (StartFailure?) -> Void) {
+    /// 録音を開始する（即座に返る。結果はコールバック。nil=成功、非 nil=失敗理由）。
+    /// 戻り値はこの開始が引き取ったチャンク送り先の識別子（個別キャンセル用）
+    @discardableResult
+    func start(completion: @escaping (StartFailure?) -> Void) -> ChunkClaimID {
         // 行動ログは **queue へ投げる前** に書く。audio-control キューが詰まると
         // 以下の async は一生実行されないので、ここで残さないと「要求したのに完了しない」
         // という形跡そのものが残らない（2026-09-02 のハング障害で実際に追えなかった）
@@ -1137,6 +1188,7 @@ final class AudioRecorder {
                     reason: "録音開始後に音声が届かないため再構成します")
             }
         }
+        return chunkClaim.id
     }
 
     /// 録音を停止し、確定した音声データを返す（即座に返る。結果はコールバック）
