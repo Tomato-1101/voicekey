@@ -427,7 +427,7 @@ private struct MeetBotSettingsContent: View {
                 )
             } label: {
                 FixedRowLabel(
-                    title: "録音の文字起こしエンジン",
+                    title: "文字起こしエンジン",
                     // 最小幅（760）でも 2 行に収まる長さにする（切れると有料であることが読めない）
                     detail: "録音して文字起こしするときに使います。Apple 以外は音声を送ります（有料）。"
                         + "使えないときは Apple に切り替えます。",

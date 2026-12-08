@@ -682,7 +682,7 @@ STATE_RECORDING = "recording"
 STATE_ENDED = "ended"
 STATE_FAILED = "failed"
 
-CAPTION_MISSING = "字幕が取れていません（Meet の字幕が ON か確認）"
+CAPTION_MISSING = "字幕が取れていません（Meet の字幕がオンか確認）"
 CAPTION_MISSING_NOTICE = (
     "会議の字幕が 1 分以上取れていません。Meet の字幕がオンになっているか確かめてください"
     "（このままだと議事録に何も残りません）。誰も話していないだけなら気にしなくて大丈夫です。"
@@ -731,21 +731,21 @@ def state_text(state: str, detail: str = "") -> str:
     if state == STATE_LAUNCHING:
         return "ブラウザを準備中…"
     if state == STATE_JOINING:
-        return f"参加の準備中 — {detail}"
+        return f"参加準備中: {detail}"
     if state == STATE_WAITING_APPROVAL:
-        return "ホストの承認待ち"
+        return "主催者の承認待ち"
     if state == STATE_RECORDING:
-        return f"参加中 — {detail}"
+        return f"参加中: {detail}"
     if state == STATE_ENDED:
-        return f"終了 — {detail}"
+        return f"終了: {detail}"
     if state == STATE_FAILED:
-        return f"エラー — {detail}"
+        return f"エラー: {detail}"
     return "参加していません"
 
 
 def waiting_status_line(mode: str) -> str:
     """承認待ちのあいだの状態行（待つ上限を添える）。"""
-    return f"主催者の承認待ち（{int(approval_wait_limit(mode) / 60)} 分まで待ちます）"
+    return f"主催者の承認待ち（最大 {int(approval_wait_limit(mode) / 60)} 分）"
 
 
 def recording_status_line(lines: int, meeting_name: str, warning: bool = False, save_error: Optional[str] = None) -> str:
@@ -762,10 +762,10 @@ def recording_status_line(lines: int, meeting_name: str, warning: bool = False, 
         表示する文
     """
     if save_error:
-        return f"議事録を保存できません — {save_error}"
+        return f"議事録を保存できません: {save_error}"
     if warning:
-        return f"{CAPTION_MISSING} — {meeting_name}"
-    return f"記録中 {lines} 行 — {meeting_name}"
+        return f"{meeting_name}: {CAPTION_MISSING}"
+    return f"記録中 {lines} 行（{meeting_name}）"
 
 
 def closing_message(reason: str, file_started: bool, lines: int, save_error: Optional[str]) -> str:

@@ -93,7 +93,7 @@ final class UpdaterController: NSObject, ObservableObject, SPUUpdaterDelegate {
             return isRecordingMeeting() ? "会議の記録が終わったら更新します" : "録音が終わったら更新します"
         }
         if installStarted { return "更新して再起動しています…" }
-        if installWhenReady { return "ダウンロード中… 終わったら再起動します" }
+        if installWhenReady { return "ダウンロード中（完了後に再起動）" }
         return nil
     }
 

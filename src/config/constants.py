@@ -63,7 +63,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # ダッシュボードの切替（次に開いたときも同じ表示にする。Mac の home.periodDays ほかと同じ既定）
     "home_period_days": 1,
     "home_api_cost_period": "month",
-    # API 料金の数え方（"list"=定価 / "paid"=実際に払った分）。トレイの「今日の API 代」も同じ値に従う
+    # API 料金の数え方（"list"=定価 / "paid"=実際に払った分）。トレイの「今日の API 料金」も同じ値に従う
     "api_cost_mode": "list",
 
     # ハンズフリー切替キー（この切替キー＋ホットキーで toggle 録音。空＝無効）

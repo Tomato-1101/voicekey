@@ -68,7 +68,7 @@ struct HomeView: View {
     @AppStorage("home.periodDays") private var periodDays: Int = 1
     /// API 料金の内訳の期間（today / month / all）。次回起動でも維持する。
     @AppStorage("home.apiCostPeriod") private var apiCostPeriod: String = "month"
-    /// API 料金の表示モード（定価／実際に払った分）。メニューの「今日の API 代」も同じ値に従う。
+    /// API 料金の表示モード（定価／実際に払った分）。メニューの「今日の API 料金」も同じ値に従う。
     @AppStorage(ApiCostMode.defaultsKey) private var apiCostModeRaw: String = ApiCostMode.list.rawValue
 
     private var apiCostMode: ApiCostMode { ApiCostMode(rawValue: apiCostModeRaw) ?? .list }

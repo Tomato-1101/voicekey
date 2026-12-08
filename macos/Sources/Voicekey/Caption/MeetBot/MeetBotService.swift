@@ -47,11 +47,11 @@ enum MeetBotState: Equatable {
         switch self {
         case .idle: return "参加していません"
         case .launching: return "ブラウザを準備中…"
-        case let .joining(detail): return "参加の準備中 — \(detail)"
-        case .waitingForApproval: return "ホストの承認待ち"
-        case let .recording(name): return "参加中 — \(name)"
-        case let .ended(reason): return "終了 — \(reason)"
-        case let .failed(message): return "エラー — \(message)"
+        case let .joining(detail): return "参加準備中: \(detail)"
+        case .waitingForApproval: return "主催者の承認待ち"
+        case let .recording(name): return "参加中: \(name)"
+        case let .ended(reason): return "終了: \(reason)"
+        case let .failed(message): return "エラー: \(message)"
         }
     }
 
@@ -398,12 +398,12 @@ final class MeetBotService: ObservableObject {
     var statusLine: String {
         if state == .waitingForApproval {
             // 待つ上限を一緒に出す（いつまで待つのか分からないと、止まっているように見える）
-            return "主催者の承認待ち（\(Int(joinMode.approvalWaitLimit / 60)) 分まで待ちます）"
+            return "主催者の承認待ち（最大 \(Int(joinMode.approvalWaitLimit / 60)) 分）"
         }
         guard case let .recording(name) = state else { return state.menuTitle }
-        if let saveError { return "議事録を保存できません — \(saveError)" }
-        if let captionWarning { return "\(captionWarning) — \(name)" }
-        return "記録中 \(recordedLines) 行 — \(name)"
+        if let saveError { return "議事録を保存できません: \(saveError)" }
+        if let captionWarning { return "\(name): \(captionWarning)" }
+        return "記録中 \(recordedLines) 行（\(name)）"
     }
 
     // MARK: - 撮影用の見本

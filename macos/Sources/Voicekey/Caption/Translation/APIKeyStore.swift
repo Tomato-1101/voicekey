@@ -45,7 +45,7 @@ enum APIProvider: String, CaseIterable {
 enum APIKeySource: String {
     case app = "アプリ"
     case environment = "環境変数"
-    case centralKeychain = "共有Keychain"
+    case centralKeychain = "共有 Keychain"
 
     /// メニュー等に出す短い表記
     var displayName: String { rawValue }

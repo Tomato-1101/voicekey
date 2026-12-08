@@ -1,7 +1,7 @@
 /// 字幕機能の統括
 ///
 /// キャプチャ → 認識 → 翻訳 → HUD 表示 / 読み上げ を1か所で結線し、
-/// 現在の状態（停止中・準備中・キャプチャ中・エラー）をメニューバーへ配る。
+/// 現在の状態（停止中・準備中・動作中・エラー）をメニューバーへ配る。
 import AppKit
 import Foundation
 import OSLog
@@ -23,9 +23,9 @@ enum CaptionRunState {
     var menuTitle: String {
         switch self {
         case .stopped: return "停止中"
-        case let .preparing(detail): return "準備中 — \(detail)"
-        case .running: return "キャプチャ中"
-        case let .failed(message): return "エラー — \(message)"
+        case let .preparing(detail): return "準備中: \(detail)"
+        case .running: return "動作中"
+        case let .failed(message): return "エラー: \(message)"
         }
     }
 
@@ -144,7 +144,7 @@ final class CaptionService {
         }
     }
 
-    /// 最前面のアプリだけを翻訳するか
+    /// 最前面のアプリだけを対象にするか
     ///
     /// 動作中に変えたら張り直す（タップの対象の決め方がセッション単位のため）。
     var capturesFrontmostOnly: Bool {
@@ -292,7 +292,7 @@ final class CaptionService {
         recognitionFallbackReason = nil
         appleDegradedNote = nil
         appleFailureStreak.withLock { $0.reset() }
-        state = .preparing("音声認識モデルを確認中…")
+        state = .preparing("音声認識モデルの確認")
         // 一度でも開始したら、次回起動からは設定に従って自動開始してよい
         // （初回はシステム音声録音の許可ダイアログが出るので自動開始しない）
         CaptionSettings.hasEverStarted = true
@@ -426,7 +426,7 @@ final class CaptionService {
     private func restartSession() {
         guard state.isActive else { return }
         teardownSession()
-        state = .preparing("設定を反映中…")
+        state = .preparing("設定の反映")
         pendingRestart?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
@@ -465,7 +465,7 @@ final class CaptionService {
                 // キー未設定など。保存済みの設定は変えず、このセッションだけ Apple で出す
                 let provider = config.recognition.backend.providerName
                 recognitionFallback.withLock { $0 = true }
-                recognitionFallbackReason = "APIキー未設定"
+                recognitionFallbackReason = "API キー未設定"
                 sessionConfig = desiredSessionConfig()
                 logger.notice("\(provider, privacy: .public) の API キーが無いため Apple で字幕を出します")
                 hud.showNotice("\(provider) の API キーが未設定のため Apple で表示します")
@@ -510,7 +510,7 @@ final class CaptionService {
                 await MainActor.run {
                     guard self.generation.isCurrent(gen) else { return }
                     self.teardownSession()
-                    self.state = .failed("キャプチャを開始できません")
+                    self.state = .failed("音声を取得できません")
                     self.endAntiNap()
                 }
             }
@@ -907,7 +907,7 @@ final class CaptionService {
         logger.notice("Apple の先出し翻訳が連続で失敗したため、このセッションはクラウドを先に使います")
         DispatchQueue.main.async { [weak self] in
             guard let self, self.state.isActive else { return }
-            self.appleDegradedNote = "Apple 翻訳が失敗続きのためクラウドで訳しています"
+            self.appleDegradedNote = "クラウドで翻訳中（Apple 翻訳の失敗が続いたため）"
             self.hud.showNotice("Apple 翻訳が失敗続きのため、クラウドで訳しています")
         }
     }

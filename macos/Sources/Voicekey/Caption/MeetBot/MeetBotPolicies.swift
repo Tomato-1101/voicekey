@@ -389,7 +389,7 @@ enum MeetBotText {
     static let newMeetingURLUnreadable = "会議を始めましたが、会議の URL を読めませんでした"
 
     /// 字幕が取れていないときの状態行・通知
-    static let captionMissing = "字幕が取れていません（Meet の字幕が ON か確認）"
+    static let captionMissing = "字幕が取れていません（Meet の字幕がオンか確認）"
     /// 録音の文字起こしエンジンが使えず、Apple（端末内）に切り替えたときの通知文
     static func recognitionFallback(provider: String, reason: String) -> String {
         "\(provider) が使えないため（\(reason)）、この会議は Apple（端末内）で文字起こしします。"

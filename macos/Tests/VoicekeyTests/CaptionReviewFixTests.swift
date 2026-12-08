@@ -356,7 +356,7 @@ final class CaptionReviewFixTests: XCTestCase {
         XCTAssertEqual(SonioxReconnectPolicy.giveUpReason(errorCode: 403), "Soniox のキーが無効")
         XCTAssertEqual(SonioxReconnectPolicy.giveUpReason(errorCode: 503), "Soniox がエラーを返しました（503）")
         XCTAssertEqual(SonioxCaptionLinkState.fallbackMenuText(reason: "Soniox の残高不足"),
-                       "Soniox → Apple に切替中（Soniox の残高不足）")
+                       "Soniox → Apple（Soniox の残高不足）")
         XCTAssertEqual(SonioxCaptionLinkState.connected.menuText, "Soniox 接続中")
         XCTAssertEqual(SonioxCaptionLinkState.idle.menuText, "Soniox 待機中（無音のため切断）")
     }

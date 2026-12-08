@@ -25,7 +25,7 @@ struct CaptionEngineChoice: Hashable {
 @MainActor
 final class CaptionSettingsModel: ObservableObject {
 
-    /// いまの状態を 1 行で（「停止中」「キャプチャ中」など）
+    /// いまの状態を 1 行で（「停止中」「動作中」など）
     @Published var stateTitle: String = "停止中"
     /// 動作中か（ボタンの文言に使う）
     @Published var isActive: Bool = false
@@ -343,7 +343,7 @@ struct CaptionSettingsTab: View {
         Section("表示と対象") {
             Toggle(isOn: frontmostBinding) {
                 SettingRowLabel(
-                    title: "最前面のアプリだけを翻訳",
+                    title: "最前面のアプリだけを対象にする",
                     detail: "裏で流している音楽などを字幕に混ぜないための既定です。"
                 )
             }

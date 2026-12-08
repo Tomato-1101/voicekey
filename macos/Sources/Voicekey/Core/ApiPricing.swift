@@ -161,7 +161,7 @@ enum ApiPricing {
     }
 }
 
-/// 料金の表示モード。ホームの全数値とメニューの「今日の API 代」が同じモードに従う。
+/// 料金の表示モード。ホームの全数値とメニューの「今日の API 料金」が同じモードに従う。
 enum ApiCostMode: String, CaseIterable {
     /// 定価（無料枠で使った分も単価どおりに計上）
     case list

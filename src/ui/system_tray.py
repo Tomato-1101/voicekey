@@ -24,7 +24,7 @@ class SystemTray(QSystemTrayIcon):
     アプリケーション状態に応じてアイコンの灯りが変化し、
     設定画面や終了へのアクセスをコンテキストメニューで提供する。
     
-    メニューの並びは Mac 版のメニューバーと同じ（更新／状態／今日の API 代／ホーム／設定…／
+    メニューの並びは Mac 版のメニューバーと同じ（更新／状態／今日の API 料金／ホーム／設定…／
     フィードバック／終了）。
 
     Signals:
@@ -49,7 +49,7 @@ class SystemTray(QSystemTrayIcon):
         """システムトレイアイコンを初期化する。"""
         super().__init__(parent)
         self._platform = platform_adapter or get_platform_adapter()
-        # 今日の API 代を数える元（set_api_usage で渡されるまでは行を出さない）
+        # 今日の API 料金を数える元（set_api_usage で渡されるまでは行を出さない）
         self._api_usage = None
         # いまの料金の数え方を返す関数（無ければ定価）
         self._cost_mode = None
@@ -85,7 +85,7 @@ class SystemTray(QSystemTrayIcon):
         self._update_separator = self._menu.addSeparator()
         self._update_separator.setVisible(False)
 
-        # 状態と今日の API 代は読むだけの行（押せない）
+        # 状態と今日の API 料金は読むだけの行（押せない）
         self._state_action = self._menu.addAction(self._STATE_LABELS[AppState.IDLE])
         self._state_action.setEnabled(False)
         self._cost_action = self._menu.addAction("")
@@ -104,10 +104,10 @@ class SystemTray(QSystemTrayIcon):
         self._meet_menu.aboutToShow.connect(self._rebuild_meet_menu)
         self._meet_action = self._menu.addMenu(self._meet_menu)
         self._meet_action.setVisible(False)
-        # 翻訳して入力（常時）。Mac のメニューと同じ位置のチェック項目（set_translate_toggle で出す）
+        # いつも翻訳して入力。Mac のメニューと同じ位置のチェック項目（set_translate_toggle で出す）
         self._translate_get = None
         self._translate_set = None
-        self._translate_action = self._menu.addAction("翻訳して入力（常時）")
+        self._translate_action = self._menu.addAction("いつも翻訳して入力")
         self._translate_action.setCheckable(True)
         self._translate_action.setVisible(False)
         self._translate_action.triggered.connect(self._on_translate_triggered)
@@ -133,7 +133,7 @@ class SystemTray(QSystemTrayIcon):
 
     def set_translate_toggle(self, getter, setter) -> None:
         """
-        「翻訳して入力（常時）」の読み書き先を渡す（項目が出るようになる）。
+        「いつも翻訳して入力」の読み書き先を渡す（項目が出るようになる）。
 
         Args:
             getter: いまの値を返す関数（メニューを開くたびに読み直す。設定画面での切り替えを拾うため）
@@ -224,7 +224,7 @@ class SystemTray(QSystemTrayIcon):
 
     def set_api_usage(self, api_usage, mode=None) -> None:
         """
-        今日の API 代を数える元を渡す（渡されるまで料金の行は出さない）。
+        今日の API 料金を数える元を渡す（渡されるまで料金の行は出さない）。
 
         Args:
             api_usage: API の利用料金の記録（ApiUsageStore）
@@ -236,15 +236,15 @@ class SystemTray(QSystemTrayIcon):
         self._refresh_cost()
 
     def _refresh_cost(self) -> None:
-        """今日の API 代の行を数え直す（ドルだけ。単価が分からない分があればその旨を足す）。"""
+        """今日の API 料金の行を数え直す（ドルだけ。単価が分からない分があればその旨を足す）。"""
         if self._api_usage is None:
             self._cost_action.setVisible(False)
             return
         mode = self._cost_mode() if self._cost_mode is not None else api_pricing.MODE_LIST
         summary = self._api_usage.today_summary(mode if mode in (api_pricing.MODE_LIST, api_pricing.MODE_PAID) else api_pricing.MODE_LIST)
-        title = f"今日の API 代 {api_pricing.format_usd(summary['usd'])}"
+        title = f"今日の API 料金: {api_pricing.format_usd(summary['usd'])}"
         if summary.get("has_unpriced"):
-            title += "＋単価未確認分"
+            title += "（単価不明を除く）"
         self._cost_action.setText(title)
         self._cost_action.setVisible(True)
 

@@ -242,8 +242,8 @@ class MeetingFlowTests(ServiceTestCase):
         self.assertIn("- 記録元: Google Meet / 週次定例\n- 言語: Meet の字幕（日本語）\n", content)
         self.assertTrue(content.endswith(f"- `{lines[1][1]}` **山田**: 次の話に移ります\n"))
         recording_texts = [text for state, text in self.of("state_changed") if state == rules.STATE_RECORDING]
-        self.assertEqual(recording_texts[0], "参加中 — 記録中 0 行 — 週次定例")
-        self.assertEqual(self.of("state_changed")[-1], (rules.STATE_ENDED, "終了 — 会議から退出しました"))
+        self.assertEqual(recording_texts[0], "参加中: 記録中 0 行（週次定例）")
+        self.assertEqual(self.of("state_changed")[-1], (rules.STATE_ENDED, "終了: 会議から退出しました"))
         self.assertFalse(service.is_active())
 
     def test_meeting_ended_by_host(self):
@@ -270,7 +270,7 @@ class MeetingFlowTests(ServiceTestCase):
         (_, message), = self.of("finished")
         self.assertTrue(message.startswith(rules.REASON_ALONE))
         self.assertEqual(page.calls[-1], scripts.LEAVE)
-        self.assertEqual(self.of("state_changed")[-1], (rules.STATE_ENDED, f"終了 — {rules.REASON_ALONE}"))
+        self.assertEqual(self.of("state_changed")[-1], (rules.STATE_ENDED, f"終了: {rules.REASON_ALONE}"))
 
     def test_new_meeting_uses_created_url_and_shares_it(self):
         """新しい会議は参加ボタンを押さずに入り、作られた会議の URL を議事録と本人へ渡す。"""
@@ -374,8 +374,8 @@ class JoinFailureTests(ServiceTestCase):
             self.states(),
             [rules.STATE_LAUNCHING, rules.STATE_JOINING, rules.STATE_WAITING_APPROVAL, rules.STATE_FAILED],
         )
-        self.assertEqual(self.of("state_changed")[-1], (rules.STATE_FAILED, "エラー — 主催者に承認されませんでした"))
-        self.assertIn((rules.STATE_WAITING_APPROVAL, "主催者の承認待ち（5 分まで待ちます）"), self.of("state_changed"))
+        self.assertEqual(self.of("state_changed")[-1], (rules.STATE_FAILED, "エラー: 主催者に承認されませんでした"))
+        self.assertIn((rules.STATE_WAITING_APPROVAL, "主催者の承認待ち（最大 5 分）"), self.of("state_changed"))
         notices = [text for text, in self.of("notice")]
         self.assertEqual(len(notices), 2)
         self.assertIn("「voicekey 議事録ボット」を承認してください", notices[0])
@@ -403,7 +403,7 @@ class JoinFailureTests(ServiceTestCase):
         self.wait(service)
         self.assertEqual(
             self.of("state_changed")[-1],
-            (rules.STATE_FAILED, "エラー — 参加ボタンは押せましたが、90 秒たっても会議に入れませんでした"),
+            (rules.STATE_FAILED, "エラー: 参加ボタンは押せましたが、90 秒たっても会議に入れませんでした"),
         )
 
     def test_chrome_missing(self):
@@ -413,7 +413,7 @@ class JoinFailureTests(ServiceTestCase):
         service.start(URL)
         self.wait(service)
         self.assertEqual(self.states(), [rules.STATE_LAUNCHING, rules.STATE_FAILED])
-        self.assertEqual(self.of("state_changed")[-1], (rules.STATE_FAILED, "エラー — Google Chrome が必要です"))
+        self.assertEqual(self.of("state_changed")[-1], (rules.STATE_FAILED, "エラー: Google Chrome が必要です"))
         self.assertEqual(self.of("notice"), [("会議に参加できませんでした: Google Chrome が必要です",)])
 
     def test_port_in_use_does_not_launch(self):
@@ -436,7 +436,7 @@ class JoinFailureTests(ServiceTestCase):
         service = self.make(FakeBrowser(Silent([])))
         service.start(URL)
         self.wait(service)
-        self.assertEqual(self.of("state_changed")[-1], (rules.STATE_FAILED, "エラー — Chrome が応答しません"))
+        self.assertEqual(self.of("state_changed")[-1], (rules.STATE_FAILED, "エラー: Chrome が応答しません"))
 
     def test_stop_before_entering_returns_to_idle(self):
         """入る前に止めたら、失敗でも終了でもなく待機へ戻る。"""

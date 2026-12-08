@@ -138,7 +138,7 @@ final class CaptionRecognitionTests: XCTestCase {
     func testDisplayNames() {
         XCTAssertEqual(TranslationEngine.apple.displayName, "Apple 翻訳（端末内・無料）")
         XCTAssertEqual(MeetTranscriptSource.meetCaptions.displayName, "Meet の字幕を読む（おすすめ）")
-        XCTAssertEqual(MeetTranscriptSource.localSpeech.displayName, "自分で録音して文字起こし")
+        XCTAssertEqual(MeetTranscriptSource.localSpeech.displayName, "録音して文字起こし")
         XCTAssertEqual(
             MeetTranscriptSource.allCases.filter { $0.displayName.contains("（おすすめ）") }, [.meetCaptions]
         )
@@ -148,8 +148,8 @@ final class CaptionRecognitionTests: XCTestCase {
     func testLinkStateTextUsesProviderName() {
         XCTAssertEqual(SonioxCaptionLinkState.connected.menuText, "Soniox 接続中")
         XCTAssertEqual(
-            SonioxCaptionLinkState.fallbackMenuText(provider: "OpenAI", reason: "APIキー未設定"),
-            "OpenAI → Apple に切替中（APIキー未設定）"
+            SonioxCaptionLinkState.fallbackMenuText(provider: "OpenAI", reason: "API キー未設定"),
+            "OpenAI → Apple（API キー未設定）"
         )
     }
 

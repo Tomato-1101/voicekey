@@ -465,7 +465,7 @@ class VoicekeyApp(QObject):
         # --- 使用実績（節約時間・レベル・連続日数。設定の「実績」タブで表示。貼り付け後に集計する） ---
         self._stats = StatsStore()
 
-        # --- API の利用料金の記録（ダッシュボードとトレイの「今日の API 代」が同じものを読む） ---
+        # --- API の利用料金の記録（ダッシュボードとトレイの「今日の API 料金」が同じものを読む） ---
         self._api_usage = ApiUsageStore()
 
         # --- Google Meet 議事録ボット（参加するまで Chrome は起動しない。要約の料金も同じ記録へ） ---
@@ -2128,7 +2128,7 @@ class VoicekeyApp(QObject):
         self._open_settings()
 
     def _set_translate_always(self, enabled: bool) -> None:
-        """トレイの「翻訳して入力（常時）」。録音のたびに設定を読むので保存するだけで効く。"""
+        """トレイの「いつも翻訳して入力」。録音のたびに設定を読むので保存するだけで効く。"""
         self._config.save({"translate_input_enabled": bool(enabled)})
         # 開いている翻訳ページがあれば表示も合わせる
         page = self._settings_window.created_page("translate")

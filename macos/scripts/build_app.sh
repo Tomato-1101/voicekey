@@ -10,9 +10,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # EmbeddedKeys.generated.swift（git 管理外）が無いとコンパイルできないため、
-# 未生成ならスタブ（isDist=false・キーなし）を自動生成する
+# 未生成なら personal 版（isPersonal=true・キーなし）を自動生成する。
+# 引数なしのスタブ（isPersonal=false）にすると、新しい作業フォルダで作ったアプリに
+# 旧製品版のアカウント画面・ログイン手順が出てしまう（2026-12-08 に常用アプリで実際に起きた）。
+# いま使う・配るのは personal 版だけなので、既定をそちらに揃える。
 if [[ ! -f Sources/Voicekey/Config/EmbeddedKeys.generated.swift ]]; then
-    ./scripts/generate_embedded_keys.sh
+    ./scripts/generate_embedded_keys.sh --personal
 fi
 
 echo "==> swift build (release)"

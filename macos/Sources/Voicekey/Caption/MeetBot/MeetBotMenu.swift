@@ -76,7 +76,7 @@ final class MeetBotMenuController: NSObject, NSMenuDelegate {
         menu.addItem(state)
         // ゲストで入れなかったときは、ログインすれば入れる見込みがあることを添える（項目は下にある）
         if !bot.state.isActive, bot.lastFailure?.suggestsLogin == true {
-            let hint = NSMenuItem(title: "下の「ボット用ブラウザで Google にログイン…」で入れることがあります",
+            let hint = NSMenuItem(title: "Google にログインすると参加できる場合があります",
                                   action: nil, keyEquivalent: "")
             hint.isEnabled = false
             menu.addItem(hint)
@@ -118,9 +118,9 @@ final class MeetBotMenuController: NSObject, NSMenuDelegate {
         sourceItem.submenu = sourceMenu
         menu.addItem(sourceItem)
 
-        // 自分で録音するときの文字起こしエンジン（設定の「議事録・会議」ページと同じ一覧）
+        // 録音して文字起こしするときのエンジン（設定の「議事録・会議」ページと同じ一覧）
         let recognition = CaptionSettings.meetRecognition
-        let recognitionItem = NSMenuItem(title: "録音の文字起こしエンジン", action: nil, keyEquivalent: "")
+        let recognitionItem = NSMenuItem(title: "文字起こしエンジン", action: nil, keyEquivalent: "")
         let recognitionMenu = NSMenu()
         for group in EngineModelCatalog.groups(current: recognition) {
             if let title = group.title {
@@ -192,7 +192,7 @@ final class MeetBotMenuController: NSObject, NSMenuDelegate {
         CaptionSettings.meetTranscriptSource = source
     }
 
-    /// 録音の文字起こしエンジンを選ぶ（次に参加したときから効く）
+    /// 文字起こしエンジンを選ぶ（次に参加したときから効く）
     @objc private func selectRecognition(_ sender: NSMenuItem) {
         guard let pair = sender.representedObject as? [String], pair.count == 2,
               let backend = Backend(rawValue: pair[0]) else { return }

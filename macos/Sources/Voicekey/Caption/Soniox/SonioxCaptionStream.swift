@@ -142,7 +142,7 @@ enum SonioxCaptionLinkState: Equatable {
 
     /// 選んだエンジンを諦めて Apple に切り替えている間の 1 行
     static func fallbackMenuText(provider: String = "Soniox", reason: String) -> String {
-        "\(provider) → Apple に切替中（\(reason)）"
+        "\(provider) → Apple（\(reason)）"
     }
 }
 

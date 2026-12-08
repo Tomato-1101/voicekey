@@ -29,9 +29,9 @@ enum AppleTranslationReadiness {
     var message: String {
         switch self {
         case .ready: return "Apple 翻訳: 利用可能"
-        case .needsDownload: return "英→日の翻訳モデルをダウンロード中…"
-        case .unsupported: return "この Mac は英→日の Apple 翻訳に対応していません"
-        case let .failed(detail): return "Apple 翻訳を準備できません: \(detail)"
+        case .needsDownload: return "Apple 翻訳モデル（英→日）をダウンロード中…"
+        case .unsupported: return "この Mac は Apple 翻訳（英→日）に対応していません"
+        case let .failed(detail): return "Apple 翻訳を準備できません（\(detail)）"
         }
     }
 }

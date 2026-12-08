@@ -10,6 +10,14 @@
 - 両 OS に存在する変更は Mac / Windows 同時実装。README・OVERVIEW・CHANGELOG はコードと同じコミットで更新。
 - 文字起こしエンジン（スロットの backend）の切替は本人の判断。Claude は変えない（10-01 時点は右⌥・右⌘とも apple_local）。
 
+## メニューの日本語の直し・アカウント画面が出た件（12-08 更新）
+- 目的: メニューの不自然な日本語を直す（本人指示で実装は Neon、Claude は見張り）。常用アプリにアカウント画面が出た原因を潰す。
+- 現状: 直し済み・未リリース（次の版に入る）。アカウント画面は `build_app.sh` の既定がスタブ（`isPersonal=false`）だったのが原因で、既定を personal に変えた。
+  ほかの作業フォルダに古いスタブ（`macos/Sources/Voicekey/Config/EmbeddedKeys.generated.swift`）が残っていると同じ事が起きるので、
+  その時は消して `./scripts/generate_embedded_keys.sh --personal` で作り直す。
+- 次にやること: 本人の好みで決まる 3 点の返事待ち（「更新に失敗（再試行）」・「（単価不明を除く）」・「ボット用ブラウザで Google にログイン…」の言い回し）。
+  `tests/test_dictionary_import_ui.py` は Mac の venv（Python 3.14.3＋PySide6 6.11）で変更前から異常終了する（`dictionary_import_dialog.py:129` のシグナル接続で PySide6 が落ちる）。未着手。
+
 ## 押下→録音開始の短縮（Neon 実装・12-08 更新）
 - 目的: 本人が「Neon に最適化させる」を試したい。対象はキー押下→録音開始。実装は Gemini 4 Neon、Claude は見張り（本人指示）。
 - 現状: 57dec0a・45a0353 で main に push、`.claude/worktrees/neon-latency/macos/dist` を組み立てて起動中（それまで動いていた voice-input-screenshot-f10edc の dist から入れ替え）。検証モードの中央値 83ms → 80ms。テスト 765 件通過。未リリース（CHANGELOG の Unreleased 2026-12-08）。

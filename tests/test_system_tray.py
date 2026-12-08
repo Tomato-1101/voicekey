@@ -1,7 +1,7 @@
 """
 システムトレイのメニューのテスト
 
-並び・文言が Mac 版のメニューバーと同じであること、状態と今日の API 代の行が
+並び・文言が Mac 版のメニューバーと同じであること、状態と今日の API 料金の行が
 正しく切り替わることを確かめる（実際の通知領域には依存しない）。
 """
 
@@ -87,10 +87,10 @@ class TestSystemTrayMenu(unittest.TestCase):
         self.assertEqual(self.tray._meet_menu.title(), "Meet 議事録ボット（参加中）")
 
     def test_translate_toggle(self) -> None:
-        """読み書き先を渡すと「翻訳して入力（常時）」が出て、開くたびに値を読み直し、押すと保存する。"""
+        """読み書き先を渡すと「いつも翻訳して入力」が出て、開くたびに値を読み直し、押すと保存する。"""
         store = {"on": False}
         self.tray.set_translate_toggle(lambda: store["on"], lambda v: store.update(on=v))
-        self.assertIn("翻訳して入力（常時）", self._visible_titles())
+        self.assertIn("いつも翻訳して入力", self._visible_titles())
         store["on"] = True
         self.tray._menu.aboutToShow.emit()
         self.assertTrue(self.tray._translate_action.isChecked())
@@ -108,10 +108,10 @@ class TestSystemTrayMenu(unittest.TestCase):
     def test_cost_row_shows_dollars_only(self) -> None:
         """料金の行はドルだけで出し、開くたびに数え直す。"""
         self.tray.set_api_usage(_FakeUsage(0.1234))
-        self.assertEqual(self._visible_titles()[1], "今日の API 代 $0.12")
+        self.assertEqual(self._visible_titles()[1], "今日の API 料金: $0.12")
         self.tray._api_usage = _FakeUsage(0.004, has_unpriced=True)
         self.tray._menu.aboutToShow.emit()
-        self.assertEqual(self.tray._cost_action.text(), "今日の API 代 $0.0040＋単価未確認分")
+        self.assertEqual(self.tray._cost_action.text(), "今日の API 料金: $0.0040（単価不明を除く）")
         self.assertFalse(self.tray._cost_action.isEnabled())
 
     def test_cost_row_follows_selected_mode(self) -> None:

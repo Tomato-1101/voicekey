@@ -38,7 +38,7 @@ final class CaptionMenuController: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         guard let service = controller?.caption else {
-            menu.addItem(disabledItem("字幕を利用できません"))
+            menu.addItem(disabledItem("ライブ字幕を利用できません"))
             return
         }
 
@@ -107,7 +107,7 @@ final class CaptionMenuController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
 
         // 4. トグル
-        menu.addItem(checkItem("最前面のアプリだけを翻訳", #selector(toggleFrontmostOnly), service.capturesFrontmostOnly))
+        menu.addItem(checkItem("最前面のアプリだけを対象にする", #selector(toggleFrontmostOnly), service.capturesFrontmostOnly))
         menu.addItem(checkItem("起動時に字幕を自動開始", #selector(toggleAutoStart), CaptionSettings.startsOnLaunch))
         menu.addItem(checkItem("訳文を読み上げる", #selector(toggleSpeech), service.speaksTranslation))
         menu.addItem(checkItem("英語の原文も表示", #selector(toggleSource), service.showsSourceText))
@@ -158,33 +158,33 @@ final class CaptionMenuController: NSObject, NSMenuDelegate {
         if service.mode == .transcribe {
             // 認識するのは選んだ文字起こしエンジン（Apple なら端末内）
             let backend = service.recognition.backend
-            let engine = backend == .appleLocal ? "端末内・Apple" : backend.providerName
+            let engine = backend == .appleLocal ? "Apple・端末内" : backend.providerName
             return "文字起こし: \(service.language.displayName)（\(engine)）"
         }
         if CaptionService.usesMockTranslator {
-            return "翻訳: モック（検証用・APIは呼ばれません）"
+            return "翻訳: モック（検証用・API 未使用）"
         }
         switch service.translationEngine {
         case .apple:
             switch service.appleReadiness {
-            case .ready: return "翻訳: Apple（オンデバイス・キー不要）"
-            default: return "翻訳: Apple — \(service.appleReadiness.message)"
+            case .ready: return "翻訳: Apple（端末内・キー不要）"
+            default: return "翻訳: \(service.appleReadiness.message)"
             }
         case .gemini:
             guard let found = APIKeyStore.load(.gemini) else {
-                return "翻訳: Gemini — APIキー未設定のため Apple 翻訳で代替中"
+                return "翻訳: Gemini → Apple（API キー未設定）"
             }
             return "翻訳: Gemini \(CaptionSettings.geminiModelID)（\(found.source.displayName)・\(APIKeyStore.masked(found.key))）"
         case .groq:
             guard let found = APIKeyStore.load(.groq) else {
-                return "翻訳: Groq — APIキー未設定のため Apple 翻訳で代替中"
+                return "翻訳: Groq → Apple（API キー未設定）"
             }
             return "翻訳: Groq \(CaptionSettings.groqModelID)（\(found.source.displayName)・\(APIKeyStore.masked(found.key))）"
         case .soniox:
             // キーは値も伏せ字も出さない（あるかどうかだけ）
             return Keychain.apiKey(for: .soniox) == nil
-                ? "翻訳: Soniox — APIキー未設定のため Apple 翻訳で代替します"
-                : "翻訳: Soniox リアルタイム（認識と翻訳を Soniox が同時に行う）"
+                ? "翻訳: Soniox → Apple（API キー未設定）"
+                : "翻訳: Soniox（文字起こしと同時に翻訳）"
         }
     }
 
@@ -194,9 +194,9 @@ final class CaptionMenuController: NSObject, NSMenuDelegate {
     /// いま実際に何を対象にしているかを必ず出す。
     private func captureTargetLine(_ service: CaptionService) -> String {
         guard service.capturesFrontmostOnly else { return "対象: すべてのアプリ" }
-        guard service.state.isActive else { return "対象: 最前面のアプリ（開始時に確定）" }
+        guard service.state.isActive else { return "対象: 開始時の最前面アプリ" }
         guard let name = service.captureTargetName else {
-            return "対象: 最前面のアプリ — まだ音が出ていません"
+            return "対象: 最前面のアプリ（音が出ていません）"
         }
         return "対象: \(name)"
     }
@@ -228,7 +228,7 @@ final class CaptionMenuController: NSObject, NSMenuDelegate {
         }
     }
 
-    /// 「最前面のアプリだけを翻訳」を切り替える
+    /// 「最前面のアプリだけを対象にする」を切り替える
     ///
     /// 動作中に切り替えたときの張り替えはサービス側の setter が行う（停止→開始をここで重ねない）。
     @objc private func toggleFrontmostOnly() {

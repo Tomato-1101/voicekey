@@ -114,7 +114,7 @@ enum MeetTranscriptSource: String, CaseIterable {
     var displayName: String {
         switch self {
         case .meetCaptions: return "Meet の字幕を読む（おすすめ）"
-        case .localSpeech: return "自分で録音して文字起こし"
+        case .localSpeech: return "録音して文字起こし"
         }
     }
 
@@ -122,7 +122,7 @@ enum MeetTranscriptSource: String, CaseIterable {
     var summary: String {
         switch self {
         case .meetCaptions: return "Meet の字幕"
-        case .localSpeech: return "録音（\(EngineModelCatalog.title(CaptionSettings.meetRecognition))）"
+        case .localSpeech: return "\(EngineModelCatalog.title(CaptionSettings.meetRecognition))"
         }
     }
 }
@@ -380,7 +380,7 @@ enum CaptionSettings {
         }
     }
 
-    /// Meet ボットが「自分で録音して文字起こし」するときのエンジンとモデル（既定 Apple）
+    /// Meet ボットが「録音して文字起こし」するときのエンジンとモデル（既定 Apple）
     ///
     /// ライブ字幕の設定とは別に持つ（字幕は速さ、議事録は精度、と選び分けられるように）。
     static var meetRecognition: EngineModelChoice {
