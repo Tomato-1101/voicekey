@@ -111,7 +111,7 @@ enum LLMModelCatalog {
         .init(id: recommendedGroq, name: "Qwen3.8 27B",
               note: "最速（約 220ms）で質も良好", recommended: true),
         .init(id: "openai/gpt-oss-120b", name: "gpt-oss 120B",
-              note: "最も自然な訳・少し遅い（約 400ms）", recommended: false),
+              note: "最も自然な文章・少し遅い（約 400ms）", recommended: false),
         .init(id: "openai/gpt-oss-20b", name: "gpt-oss 20B",
               note: "速い（約 280〜460ms）", recommended: false),
         .init(id: "allam-2-7b", name: "ALLaM 2 7B",

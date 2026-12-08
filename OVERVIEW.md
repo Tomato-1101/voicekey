@@ -40,7 +40,7 @@ Mac はメニューバー常駐、Windows はタスクトレイ常駐。文字�
 | API キー | 利用者が設定 › API キー で入力（アプリ専用 Keychain 項目）。読み順は **アプリ項目 → 環境変数 → 中央 Keychain（service = 変数名 / account = `shared`）**（`Keychain.resolve` の 1 か所）。**ログイン・課金・アクティベーションキーは無し**（サーバー往復ゼロ＝最速） |
 | personal 限定機能 | ライブ字幕 / ローカル（Apple）文字起こし / 翻訳して入力（いずれも Mac・macOS 26+） |
 
-共通: **VAD・長文分割・ストリーミング・録音 HUD は常時 ON 固定**（設定 UI から撤去済み。Mac は `ConfigStore` で true 固定、Windows は `config_manager._force_always_on` が読込・保存時に矯正）。
+共通: **VAD・長文分割・ストリーミング・録音ピルは常時 ON 固定**（設定 UI から撤去済み。Mac は `ConfigStore` で true 固定、Windows は `config_manager._force_always_on` が読込・保存時に矯正）。
 
 製品版（顧客配布・課金）の運用は終了した。2026-10-01 から personal 版そのものを本リポジトリの GitHub Releases で
 一般配布している（§6）。サイト（`voicekey-site`）は GitHub への導線とインストールの 1 行だけを持つ。旧配布リポ `voicekey-releases` は廃止。
@@ -55,17 +55,17 @@ Mac はメニューバー常駐、Windows はタスクトレイ常駐。文字�
 | ハンズフリー録音 | 切替キーで開始・停止（録音中は HUD 表示） | ✅ | ✅ |
 | ダブルタップ Enter | ホットキーを素早く 2 回 → 貼り付け後に Enter（送信） | ✅ | ✅ |
 | テキスト整形 | 文字起こし後に Groq で整文（§3 参照・トグルで ON/OFF） | ✅ | ✅ |
-| ユーザー辞書（確定置換） | 貼り付け直前に from→to を機械置換（設定「辞書と数字」ページで編集・部分一致・ローカル処理＝遅延ゼロ）。テキスト（1 行 1 件 `聞き取られた表記 → 直したい表記`）での取り込み・書き出しと、履歴＋辞書を依頼文にしてコピーする「AI に提案をもらう」付き（アプリからは AI を呼ばない）。Mac は `voicekey://dictionary-import?path=` で取り込み画面を開ける | ✅ | ✅ |
+| ユーザー辞書（確定置換） | 貼り付け直前に from→to を機械置換（設定「辞書」ページで編集・部分一致・ローカル処理＝遅延ゼロ）。テキスト（1 行 1 件 `聞き取られた表記 → 直したい表記`）での取り込み・書き出しと、履歴＋辞書を依頼文にしてコピーする「AI に提案をもらう」付き（アプリからは AI を呼ばない）。Mac は `voicekey://dictionary-import?path=` で取り込み画面を開ける | ✅ | ✅ |
 | 辞書の言葉を認識エンジンへ渡す | 辞書の変換先を、文字起こしの前に単語リストとして渡す（Soniox=`context.terms`・OpenAI=`keywords[]`・Groq=`prompt` の後ろ。ほかのエンジンは対象外）。既定オフ（Soniox・OpenAI は料金が増える）。設定「辞書と数字」（Win は「ユーザー辞書」）のスイッチ | ✅ | ✅ |
-| 数字変換 v2 | 貼付直前に漢数字→半角（全角半角化・裸数字列・位取り〔千二百三十四→1234〕・助数詞つき単独漢数字〔三時→3時〕）。決定的・純関数・冪等（LLM 不使用）。設定「辞書と数字」の「数字の書き方」で 2 トグル＋保護リスト編集（誤変換を防ぐ語・先頭アンカー照合） | ✅ | ✅ |
+| 数字変換 v2 | 貼付直前に漢数字→半角（全角半角化・裸数字列・位取り〔千二百三十四→1234〕・助数詞つき単独漢数字〔三時→3時〕）。決定的・純関数・冪等（LLM 不使用）。設定「辞書」の「数字の書き方」で 2 トグル＋保護リスト編集（誤変換を防ぐ語・先頭アンカー照合） | ✅ | ✅ |
 | 記号の自動削除 | 貼付直前に「残す記号」以外の記号（！？「」（）… など 14 グループ）を消す。既定で残すのは 、。,. のみ。3.5・1,000・10:30・example.com・don't は保護。訳文・ライブ表示にも適用。設定「辞書と数字」の「記号」で編集（`SymbolFilter` / `symbol_filter.py`） | ✅ | ✅ |
-| VAD / 長文分割 / ストリーミング / 録音 HUD | 常時 ON 固定（§3） | ✅ | ✅ |
+| VAD / 長文分割 / ストリーミング / 録音ピル | 常時 ON 固定（§3） | ✅ | ✅ |
 | マイク自動検出 | 入力レベルの分散で使用マイクを推定 | ✅ | ✅ |
 | 履歴 | 直近の文字起こし結果を保持（両 OS とも既定 200 件〔設定で 50〜1000〕＋貼付先アプリ・日時のメタデータ、検索付き。Win のアプリ名は Win32 API の実行ファイル名＋FileDescription）。整形・置き換え前の文字起こし（`raw`）も端末内にだけ残す（辞書の提案用・同期には送らない） | ✅ | ✅ |
-| ホーム画面 / ダッシュボード | 統計 3 カード（累計入力／節約できた時間／この期間）＋最近の履歴のダッシュボード。**Mac** は起動・再オープンで開くメインウィンドウのホーム面（アプリ別使用率・マイクテスト・ガイド再表示・サイドバーで同一ウィンドウ設定切替つき。再オープン時は最後の画面を復元）／**Win** は設定ウィンドウ先頭の「ホーム」ページ（アプリ別使用率は履歴のアプリ情報なしのため非対応）。詳細は CHANGELOG | ✅ | ✅ |
+| ホーム画面 | 統計 3 カード（累計入力／節約できた時間／この期間）＋最近の履歴のダッシュボード。**Mac** は起動・再オープンで開くメインウィンドウのホーム面（アプリ別使用率・マイクテスト・ガイド再表示・サイドバーで同一ウィンドウ設定切替つき。再オープン時は最後の画面を復元）／**Win** は設定ウィンドウ先頭の「ホーム」ページ（アプリ別使用率は履歴のアプリ情報なしのため非対応）。詳細は CHANGELOG | ✅ | ✅ |
 | API の利用料金 | ホームに今日/今月/累計の推定料金（USD）・プロバイダー×モデル別内訳・直近 30 日推移（定価／実際に払った分の切替つき）、メニュー（Win はトレイ）に「今日の API 料金」。10/2 以前はログ・統計から推定（`Core/ApiUsageBackfill.swift`）。単価表は `Core/ApiPricing.swift`、日次集計は `Core/ApiUsageStore.swift`（api-usage.json・数量のみ保存） | ✅ | ✅ |
-| クリップボード履歴 | コピーしたテキストを記録し、サイドノッチの履歴パネルに音声入力の履歴と並べて出す（すべて／音声入力／クリップボードの切替・パスワード管理アプリ等の印付きは記録しない・件数は設定で 50〜1000・既定 ON） | ✅ | ✅ |
-| サイドノッチ | 画面左端の履歴スリット → クリックで検索付き履歴パネル（黒基調・録音中はアクセント点灯・フォーカス非奪取・既定 ON。検索は Mac＝テキスト/アプリ名・Win＝テキスト） | ✅ | ✅ |
+| クリップボード履歴 | コピーしたテキストを記録し、履歴バーの履歴パネルに音声入力の履歴と並べて出す（すべて／音声入力／クリップボードの切替・パスワード管理アプリ等の印付きは記録しない・件数は設定で 50〜1000・既定 ON） | ✅ | ✅ |
+| 履歴バー | 画面左端の履歴バー → クリックで検索付き履歴パネル（黒基調・録音中はアクセント点灯・フォーカス非奪取・既定 ON。検索は Mac＝テキスト/アプリ名・Win＝テキスト） | ✅ | ✅ |
 | 操作音 / メディアダッキング | 録音開始/停止のブリップ音（同一周波数で合成）・録音中はメディア音量を自動で下げる（既定 ON。Win ダッキングは Core Audio/pycaw・非対応時は無害スキップ） | ✅ | ✅ |
 | 最後の入力を再貼り付け | グローバルキー（既定 Mac ⌃⌘V・Win Ctrl+Alt+V）で直前の入力を再貼り付け | ✅ | ✅ |
 | 使用実績（統計＋チャート＋レベル） | レベル/経験値・推定節約時間・連続利用日数に加え、今日/今週/累計の入力量と期間切替（週/月/年）の棒グラフを表示（両 OS ともホーム画面・カウントアップ／棒伸びアニメ・集計は貼付後の処理＝遅延ゼロ）。Mac はアプリ別使用状況も集計。実績はこの端末のローカル集計（personal はログイン・アカウント連携なし） | ✅ | ✅ |
@@ -102,9 +102,9 @@ Mac はメニューバー常駐、Windows はタスクトレイ常駐。文字�
 | 履歴同期（Mac ⇄ Windows） | `Core/HistorySync.swift` | `core/history_sync.py` |
 | クリップボード履歴 | `Core/ClipboardHistoryStore.swift`（changeCount のポーリング・clipboard-history.json） | `core/clipboard_history.py`（`QClipboard.dataChanged`・clipboard_history.json） |
 | 使用実績（統計・レベル） | `Core/StatsStore.swift` | `core/stats.py` |
-| 設定画面 UI | `UI/SettingsView.swift`（サイドバー＝はじめに / 音声入力 / 字幕と議事録 / アプリ・タブ id は `MainWindowView.TabID`）/ `HotkeyRecorderView.swift`（キーキャップ表示）/ `GroupedChoiceMenu.swift`＋`Config/EngineModelChoice.swift`（エンジン＋モデルの 1 ポップアップ。録音キー・ライブ字幕・Meet ボットの録音で共用・「（おすすめ）」は一覧に 1 件）/ `Core/FormatPromptTemplates.swift`（整形プロンプトのひな形）/ `Glass.swift`（ガラス様式・押しやすい行の共通部品）。見た目の確認は `--ui-snapshot`（`CLI/UISnapshotTestMode.swift`・画面外で全ページを PNG 化） | `ui/settings_window.py`（窓とサイドバー）/ `ui/pages/*.py`（1 ページ 1 ファイル・開いたときに作る）/ `ui/theme.py`（色・寸法・QSS・Windows 11 の文字の段とアクセント色）/ `ui/components.py`（Windows 11 の「設定」アプリに合わせた行・スイッチ・ボタン等の部品）。実画面の確認は CI の `scripts/dev/settings_probe.py` |
-| ホーム画面 / ダッシュボード | `UI/HomeView.swift` / `MainWindowView.swift`（ホーム＋設定を 1 ウィンドウで切替・Mac） | `ui/pages/home.py`（設定ウィンドウ先頭「ダッシュボード」） |
-| サイドノッチ（履歴スリット） | `UI/SideNotch.swift`（スリット＋検索付き履歴パネル） | `ui/side_notch.py` |
+| 設定画面 UI | `UI/SettingsView.swift`（サイドバー＝初期設定 / 音声入力 / 字幕と議事録 / アプリ・タブ id は `MainWindowView.TabID`）/ `HotkeyRecorderView.swift`（キーキャップ表示）/ `GroupedChoiceMenu.swift`＋`Config/EngineModelChoice.swift`（エンジン＋モデルの 1 ポップアップ。録音キー・ライブ字幕・Meet ボットの録音で共用・「（おすすめ）」は一覧に 1 件）/ `Core/FormatPromptTemplates.swift`（整形プロンプトのひな形）/ `Glass.swift`（ガラス様式・押しやすい行の共通部品）。見た目の確認は `--ui-snapshot`（`CLI/UISnapshotTestMode.swift`・画面外で全ページを PNG 化） | `ui/settings_window.py`（窓とサイドバー）/ `ui/pages/*.py`（1 ページ 1 ファイル・開いたときに作る）/ `ui/theme.py`（色・寸法・QSS・Windows 11 の文字の段とアクセント色）/ `ui/components.py`（Windows 11 の「設定」アプリに合わせた行・スイッチ・ボタン等の部品）。実画面の確認は CI の `scripts/dev/settings_probe.py` |
+| ホーム画面 | `UI/HomeView.swift` / `MainWindowView.swift`（ホーム＋設定を 1 ウィンドウで切替・Mac） | `ui/pages/home.py`（設定ウィンドウ先頭「ホーム」） |
+| 履歴バー | `UI/SideNotch.swift`（スリット＋検索付き履歴パネル） | `ui/side_notch.py` |
 | 操作音 / メディアダッキング / フルスクリーン判定 | `Core/SoundFX.swift` / `MediaDucker.swift` / `FrontAppTracker.swift`（Mac） | `core/sound_fx.py` / `media_ducker.py` / `fullscreen.py`、実ブラーは `platform/windows/acrylic.py` |
 | 初回セットアップ（オンボーディング） | `UI/OnboardingView.swift`（起動分岐は `VoicekeyApp.swift`） | `ui/onboarding_window.py`（表示配線は `app.py`） |
 | HUD / トレイ | `UI/Hud.swift` / `VoicekeyApp.swift`（メニューバー） | `ui/hud.py` / `system_tray.py` |

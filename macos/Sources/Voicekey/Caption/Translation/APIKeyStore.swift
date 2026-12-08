@@ -54,8 +54,8 @@ enum APIKeySource: String {
     var statusLabel: String {
         switch self {
         case .app: return "アプリに保存済み"
-        case .environment: return "環境変数から読込"
-        case .centralKeychain: return "中央 Keychain から読込"
+        case .environment: return "環境変数から読み込み"
+        case .centralKeychain: return "共有 Keychain から読み込み"
         }
     }
 }

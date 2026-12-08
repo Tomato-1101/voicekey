@@ -167,15 +167,15 @@ class GeneralPage(SettingsPage):
         self.language_picker = Picker()
         for label, value in LANGUAGE_OPTIONS:
             self.language_picker.addItem(label, value)
-        group.add_row(SettingRow("言語", trailing=self.language_picker))
+        group.add_row(SettingRow("話す言語", trailing=self.language_picker))
 
         self.device_picker = Picker()
         self.device_picker.setMinimumWidth(220)
         self.device_picker.setMaximumWidth(300)
-        self.reload_devices_button = CapsuleButton("再読込", icon="refresh")
+        self.reload_devices_button = CapsuleButton("再読み込み", icon="refresh")
         self.reload_devices_button.setToolTip("デバイス一覧を更新")
         self.detect_button = CapsuleButton("自動検出")
-        self.detect_button.setToolTip("全マイクを監視し、喋った声が入ったマイクを自動選択します")
+        self.detect_button.setToolTip("話しかけると、声が入ったマイクを自動で選びます")
         mic_row = SettingRow(
             "マイク", trailing=trailing_box(self.device_picker, self.reload_devices_button, self.detect_button)
         )
@@ -186,7 +186,7 @@ class GeneralPage(SettingsPage):
         self.add_section("キー操作")
         group = self.add_group()
         self.handsfree_input = HotkeyInput(platform_adapter=self.ctx.platform, empty_label="クリックして設定")
-        self.handsfree_clear = CapsuleButton("クリア")
+        self.handsfree_clear = CapsuleButton("外す")
         group.add_row(SettingRow(
             "ハンズフリーキー",
             "押しながら録音キーを押すと、押しっぱなしにしなくても録音が続きます（もう一度録音キーで停止）。"
@@ -195,10 +195,10 @@ class GeneralPage(SettingsPage):
         ))
 
         self.repaste_input = HotkeyInput(platform_adapter=self.ctx.platform, empty_label="クリックして設定")
-        self.repaste_clear = CapsuleButton("クリア")
+        self.repaste_clear = CapsuleButton("外す")
         group.add_row(SettingRow(
-            "最後の文字起こしを貼り付け",
-            "直前に入力したテキストをもう一度貼り付けます。",
+            "直前の入力をもう一度貼り付け",
+            "直前に入力した文章を、いまのカーソル位置にもう一度貼り付けます。",
             trailing_box(self.repaste_input, self.repaste_clear),
         ))
 
@@ -209,9 +209,9 @@ class GeneralPage(SettingsPage):
         self.delay_input.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.delay_input.setFixedSize(70, Metrics.FIELD_H)
         group.add_row(SettingRow(
-            "ダブルタップ送信の待ち時間",
-            "録音キーを素早く 2 回押したとき、貼り付けてから Enter を押すまでの待ち時間です。",
-            trailing_box(self.delay_input, Text("ms", size=13, role="secondary"), spacing=6),
+            "2 回押し送信の待ち時間",
+            "録音キーを素早く 2 回押すと、入力したあとに Enter も押します。その Enter を押すまでの待ち時間です。",
+            trailing_box(self.delay_input, Text("ミリ秒", size=13, role="secondary"), spacing=6),
         ))
 
     def _build_format(self) -> None:
@@ -243,20 +243,20 @@ class GeneralPage(SettingsPage):
             "整形を省いて速く入力します。",
             self.skip_ai_switch,
         ))
-        self.add_note("整形するかどうかは「録音キー」の各ページで切り替えます。")
+        self.add_note("整形するかどうかは「録音キー 1」「録音キー 2」のページで切り替えます。")
 
     def _build_numeral(self) -> None:
-        self.add_section("数字入力")
+        self.add_section("数字の書き方")
         group = self.add_group()
         self.numeral_switch = Switch()
         group.add_row(SettingRow(
-            "数字を半角に変換",
-            "話した数字を半角のアラビア数字に直します（十二人→12人・二〇二六→2026）。",
+            "数字を半角で入力",
+            "「十二人→12人」「千二百三十四→1234」のように、漢数字や全角の数字を半角にします。",
             self.numeral_switch,
         ))
         self.counter_switch = Switch()
         group.add_row(SettingRow(
-            "助数詞つきの漢数字も変換（三時→3時）",
+            "単位つきの漢数字も変換（三時→3時）",
             "「三時」「十時」「百人」のような、単位の付いた漢数字も半角数字にします。",
             self.counter_switch,
         ))
@@ -265,7 +265,7 @@ class GeneralPage(SettingsPage):
         self.protect_input.setFixedSize(160, Metrics.FIELD_H)
         self.protect_add_button = CapsuleButton("追加")
         group.add_row(SettingRow(
-            "変換しない語",
+            "数字にしない語",
             "「一人」「十分」など、数字に読める普通の言葉を守ります。",
             trailing_box(self.protect_input, self.protect_add_button),
         ))
@@ -279,13 +279,14 @@ class GeneralPage(SettingsPage):
         group = self.add_group()
         self.pill_switch = Switch()
         group.add_row(SettingRow(
-            "ピルを常に表示", "待機中も画面下部に小さなピルを表示します。録音を始めると大きくなります。",
+            "待機中も録音ピルを表示",
+            "録音していない間も、画面下に小さな録音ピルを出しておきます。録音を始めると大きくなります。",
             self.pill_switch,
         ))
         self.notch_switch = Switch()
         group.add_row(SettingRow(
-            "サイドノッチを表示",
-            "画面の左端に細いバーを表示します。クリックすると、これまでの音声入力の履歴を開けます。",
+            "画面左端に履歴バーを表示",
+            "画面の左端に細いバーを出します。クリックすると、これまでの入力履歴を開いてコピーできます。",
             self.notch_switch,
         ))
         self.appearance_picker = Picker()
@@ -304,10 +305,14 @@ class GeneralPage(SettingsPage):
         self.add_section("サウンド")
         group = self.add_group()
         self.sound_switch = Switch()
-        group.add_row(SettingRow("操作音", "録音の開始と停止のときに、短い効果音を鳴らします。", self.sound_switch))
+        group.add_row(SettingRow(
+            "録音の開始・終了で音を鳴らす",
+            "録音の開始と停止のときに、短い効果音を鳴らします。",
+            self.sound_switch,
+        ))
         self.duck_switch = Switch()
         group.add_row(SettingRow(
-            "音声入力中はメディアの音量を下げる",
+            "録音中はほかのアプリの音量を下げる",
             "録音している間だけ、再生中の音楽や動画の音量を下げて、停止すると元に戻します。",
             self.duck_switch,
         ))
@@ -316,7 +321,7 @@ class GeneralPage(SettingsPage):
         self.add_section("起動")
         group = self.add_group()
         self.autostart_switch = Switch()
-        row = SettingRow("ログイン時に起動", trailing=self.autostart_switch)
+        row = SettingRow("ログイン時に自動起動", trailing=self.autostart_switch)
         self.autostart_message = add_row_message(row)
         group.add_row(row)
         if not autostart.is_supported():
@@ -580,7 +585,7 @@ class GeneralPage(SettingsPage):
 
         self._detect_generation += 1
         self.detect_button.setEnabled(False)
-        self.detect_message.show_message("自動検出中… マイクに向かって喋ってください", "accent")
+        self.detect_message.show_message("自動検出中… マイクに向かって話してください", "accent")
         detect_async(self._detect_done.emit)
 
     def _on_detect_done(self, result) -> None:
@@ -591,7 +596,7 @@ class GeneralPage(SettingsPage):
             self.detect_message.show_message(f"「{result['name']}」を選択しました")
             delay = _DETECT_OK_MS
         else:
-            self.detect_message.show_message("音声を検出できませんでした。喋りながらもう一度お試しください")
+            self.detect_message.show_message("音声を検出できませんでした。話しながらもう一度お試しください")
             delay = _DETECT_FAIL_MS
         generation = self._detect_generation
         QTimer.singleShot(delay, lambda: self._clear_detect_message(generation))
@@ -728,7 +733,7 @@ class GeneralPage(SettingsPage):
         if result:
             self.sync_token_status.show_message(result, kind)
         elif not secrets.is_keyring_available():
-            self.sync_token_status.show_message("資格情報ストア利用不可", "warn")
+            self.sync_token_status.show_message("資格情報マネージャーを使えません", "warn")
         elif self._token_stored:
             self.sync_token_status.show_message("登録済み", "ok")
         else:

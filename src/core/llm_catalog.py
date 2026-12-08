@@ -32,7 +32,7 @@ RECOMMENDED_MODEL: str = "qwen/qwen3.8-27b"
 
 MODELS: Tuple[LLMModel, ...] = (
     LLMModel(RECOMMENDED_MODEL, "Qwen3.8 27B", "最速（約 220ms）で質も良好", recommended=True),
-    LLMModel("openai/gpt-oss-120b", "gpt-oss 120B", "最も自然な訳・少し遅い（約 400ms）"),
+    LLMModel("openai/gpt-oss-120b", "gpt-oss 120B", "最も自然な文章・少し遅い（約 400ms）"),
     LLMModel("openai/gpt-oss-20b", "gpt-oss 20B", "速い（約 280〜460ms）"),
     LLMModel("allam-2-7b", "ALLaM 2 7B", "アラビア語向け。日本語は崩れやすい"),
 )

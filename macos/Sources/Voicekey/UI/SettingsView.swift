@@ -113,7 +113,7 @@ struct MainWindowView: View {
     }
 
     /// 設定タブの id（保存値・メニュー・UI 撮影ハーネスが数値で参照するので、既存の値は変えない）。
-    /// 新しいタブは既存と重ならない番号を足していく（12 = プロンプト・13 = 入力の基本。2026-10-19 追加）
+    /// 新しいタブは既存と重ならない番号を足していく（12 = プロンプト・13 = 言語・マイク・キー。2026-10-19 追加）
     enum TabID {
         static let general = 0
         static let slot1 = 1
@@ -136,29 +136,29 @@ struct MainWindowView: View {
     /// ビルド種別と OS だけで決まるので static にして、ウィンドウの外（保存タブの検証など）からも引けるようにする。
     ///
     /// 並べ方（2026-10-19 作り直し・ユーザー指示「項目構成が合理的じゃないので人間が理解しやすく」）:
-    /// - はじめに: キーが無いと何も始まらないので API キーを最初に置く
-    /// - 音声入力: 話す前提（言語・マイク）→ 録音キー 1・2 → 整える指示（プロンプト）→ 直し方（辞書・数字）→ 翻訳
+    /// - 初期設定: キーが無いと何も始まらないので API キーを最初に置く
+    /// - 音声入力: 話す前提（言語・マイク・キー）→ 録音キー 1・2 → 整える指示（プロンプト）→ 直し方（辞書）→ 翻訳
     /// - 字幕と議事録: パソコンの音を相手にする機能
-    /// - アプリ: 表示・音・起動・履歴など、入力の中身に関係しないもの
+    /// - アプリ: 表示・サウンド・起動・履歴など、入力の中身に関係しないもの
     static var settingsNavItems: [SettingsNavItem] {
         var items: [SettingsNavItem] = []
         // personal は GitHub で一般配布し、利用者が各自のキーを入れて使うので API キーを出す。
         // 製品版（配布ビルド）はサーバー経由でキーを持たないため出さない（混乱防止）
         if !EmbeddedKeys.isDist {
             items.append(.init(
-                id: TabID.apiKeys, title: "API キー", icon: "key", section: "はじめに",
-                subtitle: "使うサービスのキーを入れます。キーはこの Mac の Keychain にだけ保存します。"))
+                id: TabID.apiKeys, title: "API キー", icon: "key", section: "初期設定",
+                subtitle: "使うサービスのキーを登録します。この Mac の Keychain にだけ保存されます。"))
         }
         items += [
-            .init(id: TabID.inputBasics, title: "入力の基本", icon: "mic", section: "音声入力",
-                  subtitle: "話す言語・使うマイク・録音キーと一緒に使うキーを決めます。"),
+            .init(id: TabID.inputBasics, title: "言語・マイク・キー", icon: "mic", section: "音声入力",
+                  subtitle: "話す言語やマイク、入力に使うショートカットキーを設定します。"),
             .init(id: TabID.slot1, title: "録音キー 1", icon: "1.circle", section: "音声入力",
                   subtitle: "メインの録音キー。押して話すと、いま使っているアプリに文字が入ります。"),
             .init(id: TabID.slot2, title: "録音キー 2", icon: "2.circle", section: "音声入力",
-                  subtitle: "2 つ目の録音キー。エンジンや押し方を 1 と変えて使い分けられます。"),
+                  subtitle: "2 つ目の録音キー。エンジンや押し方を録音キー 1 と変えて使い分けられます。"),
             .init(id: TabID.prompt, title: "プロンプト", icon: "wand.and.stars", section: "音声入力",
-                  subtitle: "文章を整えるときに AI へ渡す指示です。録音キー 1・2 で共通です。"),
-            .init(id: TabID.dictionary, title: "辞書と数字", icon: "character.book.closed", section: "音声入力",
+                  subtitle: "文章を整えるときに AI へ渡す指示を設定します。録音キー 1・2 で共通です。"),
+            .init(id: TabID.dictionary, title: "辞書", icon: "character.book.closed", section: "音声入力",
                   subtitle: "聞き間違えやすい言葉の直し方と、記号・数字の書き方を決めます。"),
         ]
         // ライブ字幕は personal 限定・macOS 26 以降でしか動かないので、使える環境でだけ出す
@@ -169,10 +169,10 @@ struct MainWindowView: View {
                 subtitle: "話した内容を別の言語に訳してから入力します。"))
             items.append(.init(
                 id: TabID.caption, title: "ライブ字幕", icon: "captions.bubble", section: "字幕と議事録",
-                subtitle: "パソコンで流れている音声に、字幕（翻訳・文字起こし）を付けます。"))
+                subtitle: "パソコンで流れている音声を翻訳・文字起こしして字幕を出します。"))
             // Meet ボットの参加・ログイン・議事録を 1 画面で（メニューだけでは状態が見えなかった）
             items.append(.init(
-                id: TabID.meeting, title: "議事録・会議", icon: "person.2.wave.2", section: "字幕と議事録",
+                id: TabID.meeting, title: "Google Meet", icon: "person.2.wave.2", section: "字幕と議事録",
                 subtitle: "Google Meet にボットを参加させて、議事録を残します。"))
         }
         items.append(.init(
@@ -231,7 +231,7 @@ struct MainWindowView: View {
             brandHeader
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    navRow(title: "ダッシュボード", icon: "square.grid.2x2", selected: !model.showingSettings) {
+                    navRow(title: "ホーム", icon: "square.grid.2x2", selected: !model.showingSettings) {
                         model.showingSettings = false
                     }
                     ForEach(navSections, id: \.title) { section in
@@ -543,9 +543,9 @@ struct MainWindowView: View {
     }
 }
 
-// MARK: - 入力の基本（言語・マイク・録音キーと一緒に使うキー）
+// MARK: - 言語・マイク・キー
 
-/// 「入力の基本」タブ。旧「一般」タブの前半（言語・マイク・キー操作）をここへ移した。
+/// 「言語・マイク・キー」タブ。旧「一般」タブの前半（言語・マイク・キー操作）をここへ移した。
 /// 旧「一般」は入力の前提と、表示・起動・履歴のようなアプリ全体の設定が 1 ページに混ざっていて、
 /// 目的の項目を探しにくかったため（2026-10-19 ユーザー指示「項目構成を人間が理解しやすく」）。
 private struct InputBasicsTab: View {
@@ -597,7 +597,7 @@ private struct InputBasicsTab: View {
                             startMicAutoDetect()
                         }
                         .disabled(isDetectingMic)
-                        .help("全マイクを監視し、喋った声が入ったマイクを自動選択します")
+                        .help("話しかけると、声が入ったマイクを自動で選びます")
                     }
                 } label: {
                     // 検出中・検出結果の表示（待ち時間を可視化する。無表示の待ちはバグと区別できない）
@@ -642,7 +642,7 @@ private struct InputBasicsTab: View {
                     SettingRowLabel(
                         title: "スクリーンショットを添付するキー",
                         detail: "録音中に押して離すと、範囲を選んで画面を撮れます（Esc で取り消し）。何枚でも撮れ、文の中に [画像1] のような印が入ります。"
-                            + "撮ると録音はハンズフリーに切り替わるので、録音キーでもう一度止めます。"
+                            + "撮るとハンズフリーに切り替わるので、録音キーをもう一度押して止めます。"
                     )
                 }
                 // 録音キー・ハンズフリーキー・1 回翻訳キーと重なると黙って効かなくなるので、ここで知らせる
@@ -671,8 +671,8 @@ private struct InputBasicsTab: View {
                     }
                 } label: {
                     SettingRowLabel(
-                        title: "2 回押しで送信するときの待ち時間",
-                        detail: "録音キーを素早く 2 回押すと、入力したあとに Enter も押します。その Enter までの待ち時間です。"
+                        title: "2 回押し送信の待ち時間",
+                        detail: "録音キーを素早く 2 回押すと、入力したあとに Enter も押します。その Enter を押すまでの待ち時間です。"
                     )
                 }
             } header: {
@@ -695,7 +695,7 @@ private struct InputBasicsTab: View {
                 } label: {
                     SettingRowLabel(
                         title: "直前の入力をもう一度貼り付け",
-                        detail: "最後に入力したテキストを、いまのカーソル位置へもう一度貼り付けます。"
+                        detail: "直前に入力した文章を、いまのカーソル位置にもう一度貼り付けます。"
                     )
                 }
             }
@@ -709,7 +709,7 @@ private struct InputBasicsTab: View {
     /// マイク自動検出を開始する。検出中はユーザーに喋るよう促し、結果を 2 秒表示する
     private func startMicAutoDetect() {
         isDetectingMic = true
-        micDetectStatus = "自動検出中… マイクに向かって喋ってください"
+        micDetectStatus = "自動検出中… マイクに向かって話してください"
         MicAutoDetector.detect { detection in
             isDetectingMic = false
             let displaySeconds: Double
@@ -719,7 +719,7 @@ private struct InputBasicsTab: View {
                 micDetectStatus = "「\(detection.device.name)」を選択しました"
                 displaySeconds = 2
             } else {
-                micDetectStatus = "音声を検出できませんでした。喋りながらもう一度お試しください"
+                micDetectStatus = "音声を検出できませんでした。話しながらもう一度お試しください"
                 displaySeconds = 4
             }
             // 結果表示は数秒で消す（再実行中に消さないようガード）
@@ -750,17 +750,17 @@ private struct GeneralSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("画面の表示") {
+            Section("表示") {
                 Toggle(isOn: $config.hudAlwaysVisible) {
                     SettingRowLabel(
-                        title: "待機中もピルを表示",
-                        detail: "画面下の小さなピルを、録音していない間も出しておきます（フルスクリーンのアプリでは隠れます）。"
+                        title: "待機中も録音ピルを表示",
+                        detail: "録音していない間も、画面下に小さな録音ピルを出しておきます（フルスクリーンのアプリでは隠れます）。"
                     )
                 }
                 Toggle(isOn: $config.sideNotchEnabled) {
                     SettingRowLabel(
-                        title: "画面左端の履歴スリットを表示",
-                        detail: "クリックすると、これまでの入力の履歴を開いてコピーできます。"
+                        title: "画面左端に履歴バーを表示",
+                        detail: "画面の左端に細いバーを出します。クリックすると、これまでの入力履歴を開いてコピーできます。"
                     )
                 }
                 Toggle(isOn: $config.dockIconAlwaysVisible) {
@@ -771,13 +771,13 @@ private struct GeneralSettingsTab: View {
                 }
             }
 
-            Section("音") {
+            Section("サウンド") {
                 Toggle("録音の開始・終了で音を鳴らす", isOn: $config.soundEffectsEnabled)
                 Toggle("録音中はほかのアプリの音量を下げる", isOn: $config.duckMediaEnabled)
             }
 
             Section("起動") {
-                Toggle("Mac にログインしたら自動で起動", isOn: $launchAtLogin)
+                Toggle("ログイン時に自動起動", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, enabled in
                         do {
                             if enabled {
@@ -796,7 +796,7 @@ private struct GeneralSettingsTab: View {
                 Toggle(isOn: $config.historyEnabled) {
                     SettingRowLabel(
                         title: "入力の履歴を保存",
-                        detail: "ダッシュボードの統計と、画面左端の履歴スリットに使います。"
+                        detail: "ホームの統計と、画面左端の履歴バーに使います。"
                     )
                 }
                 Picker(selection: $config.historyLimit) {
@@ -831,7 +831,7 @@ private struct GeneralSettingsTab: View {
                 } label: {
                     SettingRowLabel(title: "クリップボードの履歴を消去", detail: clipboardClearMessage)
                 }
-                Toggle("Windows 版と履歴を共有", isOn: $config.historySyncEnabled)
+                Toggle("Windows と履歴を共有", isOn: $config.historySyncEnabled)
 
                 // 共有の詳細（サーバー・トークン・状態）は、共有をオンにしたときだけ出す
                 // （使わない人には関係の無い入力欄が 3 行並んで、ページが読みにくくなっていたため）
@@ -945,7 +945,7 @@ private struct SlotSettingsTab: View {
                 } label: {
                     SettingRowLabel(
                         title: "録音キー",
-                        detail: "枠をクリックしてからキーを押すと割り当てます（ESC で取り消し）。右⌘ のように修飾キー 1 つでも使えます。"
+                        detail: "枠をクリックしてキーを押すと割り当てます（Esc で取り消し）。右⌘ のように修飾キー 1 つでも使えます。"
                     )
                 }
                 // 同じキーだと片方の録音しか始まらず、どちらが動くか分からなくなる
@@ -989,7 +989,7 @@ private struct SlotSettingsTab: View {
             } header: {
                 Text("文字起こし")
             } footer: {
-                Text("一覧は日本語で使うときのおすすめ順です。Apple（ローカル）以外は「API キー」ページで、そのサービスのキーを入れてください。")
+                Text("一覧は日本語で使うときのおすすめ順です。ローカル（Apple）以外は「API キー」ページで、そのサービスのキーを入れてください。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading)
@@ -1010,7 +1010,7 @@ private struct SlotSettingsTab: View {
                     LabeledContent {
                         Button("プロンプトを編集") { openTab(MainWindowView.TabID.prompt) }
                     } label: {
-                        SettingRowLabel(title: "使う指示", detail: Self.promptSummary(formatPrompt))
+                        SettingRowLabel(title: "整形の指示", detail: Self.promptSummary(formatPrompt))
                     }
                     // 「整え方」（ひな形 4 種）の選択は 2026-11-29 に廃止した（整形の指示は 1 本だけ）。
                     // 保存済みの formatPresetId は decode 互換のため残すが、画面からは選べない
@@ -1065,16 +1065,16 @@ private struct SlotSettingsTab: View {
         switch backend {
         // soniox / openai / azureMAI / elevenlabs も personal 限定の選択肢（2026-10-01 追加・Mac のみ）
         case .soniox:
-            return "しゃべりながら文字起こしし、離した瞬間に入力します（速さ重視のおすすめ）。\n"
-                + "日本語・英語・中国語の混ざった話にも強いエンジンです（鍵: SONIOX_API_KEY）。"
+            return "話しながら文字起こしして、キーを離した瞬間に入力します（速さ重視のおすすめ）。\n"
+                + "日本語・英語・中国語が混ざった発話にも強いエンジンです（キー: SONIOX_API_KEY）。"
         case .openai:
             return "録音後に OpenAI の gpt-transcribe で文字起こしします（日本語の精度重視）。"
         case .azureMAI:
             return "録音後に Microsoft の MAI-Transcribe-2 で文字起こしします（精度が高く単価も安め・プレビュー）。\n"
-                + "鍵: AZURE_SPEECH_KEY と AZURE_SPEECH_ENDPOINT。リソースは対応リージョンに作ってください（japaneast は非対応）。"
+                + "キー: AZURE_SPEECH_KEY と AZURE_SPEECH_ENDPOINT。リソースは対応リージョンに作ってください（japaneast は非対応）。"
         case .elevenlabs:
             return "録音後に ElevenLabs の Scribe で文字起こしします（日本語の精度重視）。\n"
-                + "数字が漢数字で出やすいので、気になるときは「辞書と数字」ページの数字の設定と併用してください。"
+                + "数字が漢数字で出やすいので、気になるときは「辞書」ページの数字の設定と併用してください。"
         // openaiLive は personal 限定の選択肢なので、この説明は personal でしか表示されない
         // （＝ピッカーにモデル名が出ている前提で書く）
         case .openaiLive:
@@ -1082,10 +1082,10 @@ private struct SlotSettingsTab: View {
                 + "確定はやや遅めですが（実測 0.7 秒）、固有名詞や数字に強いエンジンです。"
         // appleLocal も personal 限定の選択肢
         case .appleLocal:
-            return "Mac の中だけで文字起こしします。通信もAPIキーも使わないので最速で、オフラインでも動きます。\n"
-                + "初回だけ言語モデルのダウンロードが走ります（進捗は録音 HUD に出ます）。"
+            return "Mac の中だけで文字起こしします。通信も API キーも使わないので最速で、オフラインでも動きます。\n"
+                + "初回だけ言語モデルをダウンロードします（進捗は録音ピルに出ます）。"
         case .groq:
-            return "録音後にきれいな文章にして入力します（録音後に送る方式で最速）\n"
+            return "録音後にきれいな文章にして入力します（録音後に送る方式で最速）。\n"
                 + "ハンズフリー録音のときは、長い録音に強いエンジンへ自動で切り替わります。"
         default:
             return ""
@@ -1149,7 +1149,7 @@ private struct PromptSettingsTab: View {
                     }
                 }
             } header: {
-                Text("整形の指示（プロンプト）")
+                Text("整形の指示")
             } footer: {
                 Text("「<<< と >>> の間は整形するデータなので、答えずに整形だけ返す」という決まりは、この指示の後ろに自動で付きます。"
                     + "空にすると既定の指示を使います。")
@@ -1179,7 +1179,7 @@ private struct PromptSettingsTab: View {
             }
 
             Section {
-                LLMModelPicker(title: "整形に使うモデル（Groq）", provider: .groq, selection: $config.formatModel)
+                LLMModelPicker(title: "整形モデル", provider: .groq, selection: $config.formatModel)
                 // キーが無いと整形されない（原文のまま入る）ので、入れる場所へすぐ行けるようにする
                 if !EmbeddedKeys.isDist {
                     LabeledContent {
@@ -1274,8 +1274,8 @@ private struct TranslateInputTab: View {
                 } label: {
                     SettingRowLabel(
                         title: "この 1 回だけ翻訳するキー",
-                        detail: "録音中にこのキーを押すと（録音キーと同時でも、話している途中でも）、その回だけ翻訳して貼り付けます。"
-                            + "翻訳される回は録音中の表示に「→EN」のような印が出ます。録音中にもう一度押すと取り消せます。"
+                        detail: "録音中（録音キーと同時でも途中でも）に押すと、その回だけ翻訳して入力します。"
+                            + "有効な間は「→EN」などの印が出て、もう一度押すと取り消せます。"
                     )
                 }
                 // 録音キー・ハンズフリーキー・再貼り付けキーと重なると黙って効かなくなるので、ここで知らせる
@@ -1300,7 +1300,7 @@ private struct TranslateInputTab: View {
 
             // 言語とエンジンは 1 回翻訳でも常時翻訳でも使うので、常に出す
             Section {
-                Picker("訳す先の言語", selection: $config.translateInputTarget) {
+                Picker("翻訳先の言語", selection: $config.translateInputTarget) {
                     ForEach(DictationTranslation.targetLanguages, id: \.code) { language in
                         Text(language.label).tag(language.code)
                     }
@@ -1316,9 +1316,9 @@ private struct TranslateInputTab: View {
             } footer: {
                 // 二重に LLM を叩くと遅くなるので、気付けるようにここで一言添える
                 // （どちらを切るかはユーザーが決める。勝手に整形を無効化はしない）
-                Text("「文章を自動で整える」と同時に使うと、整形と翻訳で 2 回 LLM を呼びます。"
+                Text("「文章を自動で整える」と同時に使うと、整形と翻訳で AI を 2 回呼びます。"
                     + "速さを優先するなら、録音キーの設定で整形をオフにしてください。"
-                    + "翻訳に失敗したときは原文がそのまま入力されます（文章を失いません）。")
+                    + "翻訳に失敗しても原文をそのまま入力するので、文章は失われません。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     // footer は既定で 2 行目が右寄せになることがあるので、左寄せを明示する
@@ -1386,7 +1386,7 @@ private struct TranslateInputTab: View {
             return "Mac の中だけで翻訳します。無料・オフラインで動きます。\n"
                 + "使う言語が未導入のときは システム設定 > 一般 > 言語と地域 > 翻訳言語 で追加してください。"
         case .groq:
-            return "Groq の LLM で翻訳します。話し言葉のニュアンスに強い代わりに、通信と API キーが必要です。\n"
+            return "Groq の AI で翻訳します。話し言葉のニュアンスに強い代わりに、通信と API キーが必要です。\n"
                 + LLMModelCatalog.detail(.groq, id: config.translateInputGroqModel, available: groqAvailable)
         }
     }
@@ -1399,7 +1399,7 @@ private struct ApiKeysTab: View {
         Form {
             Section {
                 Text("使う文字起こしエンジンのキーだけ入れれば動きます。キーはこの Mac の Keychain（アプリ専用の項目）に保存され、"
-                    + "画面やログには表示しません。\nApple（ローカル）はキー不要で、端末内だけで文字起こしします。")
+                    + "画面やログには表示しません。\nローカル（Apple）はキー不要で、端末内だけで文字起こしします。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1407,12 +1407,12 @@ private struct ApiKeysTab: View {
             }
             Section("文字起こし") {
                 ApiKeyRow(item: .soniox, title: "Soniox")
-                ApiKeyRow(item: .openai, title: "OpenAI", note: "文字起こし（REST / ライブ）で共用")
+                ApiKeyRow(item: .openai, title: "OpenAI", note: "通常・ライブの文字起こしで共用")
                 ApiKeyRow(item: .azureKey, title: "Microsoft MAI（キー）")
                 ApiKeyRow(item: .azureEndpoint, title: "Microsoft MAI（エンドポイント）",
                           placeholder: "https://<リソース名>.cognitiveservices.azure.com", isSecret: false)
                 ApiKeyRow(item: .elevenlabs, title: "ElevenLabs")
-                ApiKeyRow(item: .groq, title: "Groq", note: "文字起こしと文章の自動整形・翻訳入力で共用")
+                ApiKeyRow(item: .groq, title: "Groq", note: "文字起こし・文章の整形・翻訳して入力で共用")
             }
             Section("ライブ字幕の翻訳") {
                 ApiKeyRow(item: .gemini, title: "Gemini", note: "未設定でも Apple 翻訳（キー不要）で動きます")
@@ -1584,7 +1584,7 @@ private struct AccountTab: View {
                         activationKeyField
                     }
                 } header: {
-                    Text("ライセンス（アクティベーションキー）")
+                    Text("ライセンス")
                 } footer: {
                     Text("配布されたアクティベーションキーを入力して登録してください。一度登録するとアカウントに紐付き、別の端末でもログインすれば使えます。")
                     .multilineTextAlignment(.leading)
@@ -1764,9 +1764,9 @@ private struct AboutTab: View {
     }
 }
 
-// MARK: - 辞書と数字（確定置換・数字の書き方）
+// MARK: - 辞書（置き換え・記号・数字の書き方）
 
-/// 「辞書と数字」タブ。文字起こし・整形が終わった最終テキストに対し、貼り付け直前で
+/// 「辞書」タブ。文字起こし・整形が終わった最終テキストに対し、貼り付け直前で
 /// from→to を機械置換するルール（API を通さないので遅延ゼロ）と、数字の書き方（旧「一般」タブの「数字入力」）を
 /// 1 ページにまとめる。どちらも「入力される文字をどう直すか」の設定なので同じ場所に置く。
 ///
@@ -1909,7 +1909,7 @@ private struct DictionaryTab: View {
                 Toggle(isOn: $config.symbolRemovalEnabled) {
                     SettingRowLabel(
                         title: "記号を自動で消す",
-                        detail: "下の一覧でチェックを外した記号を入力から消します。一覧にない記号は変えません。英数字の途中にある一部の記号は保護します。"
+                        detail: "下の一覧でチェックを外した記号を入力から消します。一覧にない記号は変えません。英数字の途中にある一部の記号は残します。"
                     )
                 }
                 // 残す記号。チェックしたグループは消さない（マスター OFF のときは無効表示）
@@ -1945,7 +1945,7 @@ private struct DictionaryTab: View {
                     )
                 }
                 // 単独漢数字＋助数詞（三時→3時）。マスター OFF のときは無効表示
-                Toggle("助数詞つきの漢数字も変換（三時→3時）", isOn: $config.numeralConvertCounter)
+                Toggle("単位つきの漢数字も変換（三時→3時）", isOn: $config.numeralConvertCounter)
                     .disabled(!config.numeralNormalizeEnabled)
 
                 // 変換しない語（保護リスト）: 入力欄＋追加、各行に削除ボタン

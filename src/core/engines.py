@@ -71,8 +71,8 @@ ENGINES: Tuple[Engine, ...] = (
         keyring_service=secrets.SERVICE_SONIOX,
         env_var="SONIOX_API_KEY",
         caption=(
-            "しゃべりながら文字起こしし、離した瞬間に入力します（速さ重視のおすすめ）。\n"
-            "日本語・英語・中国語の混ざった話にも強いエンジンです（鍵: SONIOX_API_KEY）。"
+            "話しながら文字起こしして、キーを離した瞬間に入力します（速さ重視のおすすめ）。\n"
+            "日本語・英語・中国語が混ざった発話にも強いエンジンです（キー: SONIOX_API_KEY）。"
         ),
     ),
     Engine(
@@ -87,7 +87,7 @@ ENGINES: Tuple[Engine, ...] = (
         env_var="ELEVENLABS_API_KEY",
         caption=(
             "録音後に ElevenLabs の Scribe v2 で文字起こしします（日本語の精度重視）。\n"
-            "数字が漢数字で出やすいので、気になるときは「数字入力」の設定と併用してください。"
+            "数字が漢数字で出やすいので、気になるときは「一般」ページの「数字の書き方」と併用してください。"
         ),
     ),
     Engine(
@@ -114,7 +114,7 @@ ENGINES: Tuple[Engine, ...] = (
         env_var="AZURE_SPEECH_KEY",
         caption=(
             "録音後に Microsoft の MAI-Transcribe-2 で文字起こしします（精度が高く単価も安め・プレビュー）。\n"
-            "鍵: AZURE_SPEECH_KEY と AZURE_SPEECH_ENDPOINT。"
+            "キー: AZURE_SPEECH_KEY と AZURE_SPEECH_ENDPOINT。"
             "リソースは対応リージョンに作ってください（japaneast は非対応）。"
         ),
         endpoint_service=secrets.SERVICE_AZURE_SPEECH_ENDPOINT,
@@ -146,7 +146,7 @@ ENGINES: Tuple[Engine, ...] = (
         keyring_service=secrets.SERVICE_GROQ,
         env_var="GROQ_API_KEY",
         caption=(
-            "録音後にきれいな文章にして入力します（録音後に送る方式で最速）\n"
+            "録音後にきれいな文章にして入力します（録音後に送る方式で最速）。\n"
             "ハンズフリー録音のときは、長い録音に強いエンジンへ自動で切り替わります。"
         ),
     ),

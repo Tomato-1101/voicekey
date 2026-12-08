@@ -193,7 +193,7 @@ class SystemTray(QSystemTrayIcon):
             if active:
                 menu.addAction("会議から退出").triggered.connect(bot.stop)
             else:
-                # Windows は URL を聞く小窓を出さず、URL 欄のある議事録・会議ページを開く
+                # Windows は URL を聞く小窓を出さず、URL 欄のある Google Meet ページを開く
                 menu.addAction("会議に参加…").triggered.connect(self.open_meeting.emit)
                 # 新しい会議を作ってボットを入れる。URL はコピーされ、ブラウザでも開く
                 menu.addAction("会議を始める").triggered.connect(lambda: bot.start_new())
@@ -209,7 +209,7 @@ class SystemTray(QSystemTrayIcon):
         if files:
             latest.triggered.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(files[0].path))))
         menu.addAction("議事録フォルダを開く").triggered.connect(self._open_transcripts)
-        menu.addAction("議事録・会議の設定…").triggered.connect(self.open_meeting.emit)
+        menu.addAction("Google Meet の設定…").triggered.connect(self.open_meeting.emit)
 
     @staticmethod
     def _open_transcripts() -> None:

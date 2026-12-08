@@ -63,7 +63,7 @@ class SettingsWindow(WindowShell):
             updater: 自動アップデータ（None ならバージョン情報の更新ボタンは押せない）
             history_sync: Mac との履歴共有（None なら同期の状況は出さない）
             api_usage: API 料金の記録（ダッシュボードで使う）
-            meetbot: Google Meet 議事録ボット（議事録・会議ページで使う）
+            meetbot: Google Meet 議事録ボット（Google Meet ページで使う）
             clipboard_history: クリップボードの履歴（一般 › 履歴の消去で使う）
         """
         super().__init__()
@@ -85,16 +85,16 @@ class SettingsWindow(WindowShell):
         self.ctx.open_onboarding_requested.connect(self.open_onboarding_requested)
 
         ctx = self.ctx
-        self.add_page(HOME_KEY, "ダッシュボード", self._make_home, "grid")
+        self.add_page(HOME_KEY, "ホーム", self._make_home, "grid")
         self.add_section("音声入力")
         self.add_page("api_keys", "API キー", lambda: ApiKeysPage(ctx), "key")
-        self.add_page("slot1", "録音キー 1（メイン）", lambda: SlotPage(ctx, 1), "one")
-        self.add_page("slot2", "録音キー 2（サブ）", lambda: SlotPage(ctx, 2), "two")
-        self.add_page("dictionary", "ユーザー辞書", lambda: DictionaryPage(ctx), "book")
+        self.add_page("slot1", "録音キー 1", lambda: SlotPage(ctx, 1), "one")
+        self.add_page("slot2", "録音キー 2", lambda: SlotPage(ctx, 2), "two")
+        self.add_page("dictionary", "辞書", lambda: DictionaryPage(ctx), "book")
         self.add_page("translate", "翻訳して入力", lambda: TranslatePage(ctx), "translate")
-        # ライブ字幕は Windows に無いので、この区分は議事録だけ（並びは Mac と同じ）
-        self.add_section("字幕と議事録")
-        self.add_page("meeting", "議事録・会議", lambda: MeetingPage(ctx), "people")
+        # ライブ字幕は Windows に無いので、この区分は議事録だけ
+        self.add_section("議事録")
+        self.add_page("meeting", "Google Meet", lambda: MeetingPage(ctx), "people")
         self.add_section("アプリ")
         self.add_page("general", "一般", lambda: GeneralPage(ctx), "gear")
         self.add_page("about", "バージョン情報", lambda: AboutPage(ctx), "info")

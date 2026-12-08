@@ -166,10 +166,10 @@ struct CaptionSettingsTab: View {
     // MARK: - 議事録
 
     private var transcriptSection: some View {
-        Section("議事録（文字起こしの保存）") {
+        Section("議事録の保存") {
             Toggle(isOn: saveTranscriptBinding) {
                 SettingRowLabel(
-                    title: "文字起こしを自動で保存する",
+                    title: "字幕の文字起こしを保存",
                     detail: "字幕が動いている間、確定した文字起こしを Markdown に追記します"
                         + "（訳文は保存しません）。5 分以上あくと別のファイルになります。"
                 )
@@ -344,7 +344,7 @@ struct CaptionSettingsTab: View {
             Toggle(isOn: frontmostBinding) {
                 SettingRowLabel(
                     title: "最前面のアプリだけを対象にする",
-                    detail: "裏で流している音楽などを字幕に混ぜないための既定です。"
+                    detail: "裏で流れている音楽などが字幕に混ざるのを防ぎます。"
                 )
             }
             Toggle("英語の原文も表示", isOn: showSourceBinding)
@@ -380,8 +380,8 @@ struct CaptionSettingsTab: View {
         } header: {
             Text("API キー")
         } footer: {
-            Text("キーは「設定 › API キー」で入力できます。ここでは状態だけを表示します"
-                 + "（アプリに保存した値 → 環境変数 → 共有 Keychain の順に読みます）。")
+            Text("キーは「API キー」ページで入力できます。ここでは状態だけを表示します"
+                 + "（アプリに保存した値 → 環境変数 → 共有 Keychain の順に読み込みます）。")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

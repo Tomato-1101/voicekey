@@ -1,5 +1,5 @@
 """
-ユーザー辞書のページ
+辞書のページ
 
 文字起こし・整形が終わった文章を貼り付ける直前に「変換元」→「変換先」へ機械置換するルールを編集する。
 並び・文言は Mac 版 DictionaryTab と同じ（空のときの案内・一覧・下部の「追加」と注記）。
@@ -37,8 +37,8 @@ from .widgets import BlockRow, SettingsPage, _centered_column
 
 logger = get_logger(__name__)
 
-_EMPTY_TITLE = "確定置換ルールがありません"
-_EMPTY_HINT = "「追加」で、よく誤変換される語の置き換えを登録できます。"
+_EMPTY_TITLE = "登録された置き換えがありません"
+_EMPTY_HINT = "「追加」で、聞き間違えやすい言葉の置き換えを登録できます。"
 _FOOTER = "貼り付け直前に置き換えます（部分一致・登録順）。"
 
 
@@ -103,7 +103,7 @@ class _RuleRow(QWidget):
 
 class DictionaryPage(SettingsPage):
     """
-    ユーザー辞書のページ。
+    辞書のページ。
 
     Attributes:
         rows: いま並んでいるルール行（上から登録順）
@@ -112,7 +112,7 @@ class DictionaryPage(SettingsPage):
     """
 
     def __init__(self, ctx: PageContext, parent: Optional[QWidget] = None) -> None:
-        super().__init__("ユーザー辞書", parent)
+        super().__init__("辞書", parent)
         self.ctx = ctx
         self.rows: List[_RuleRow] = []
         # 記号の設定を画面へ写している間は保存しない
@@ -276,7 +276,7 @@ class DictionaryPage(SettingsPage):
         if not self._loading:
             self.ctx.commit({"recognition_hints_enabled": value})
 
-    # ----- 記号（Mac の 辞書と数字 › 記号 と同じ中身） -----
+    # ----- 記号（Mac の 辞書 › 記号 と同じ中身） -----
 
     def _build_symbols(self) -> None:
         """「記号を自動で消す」と、消さずに残す記号の一覧を作る。"""
@@ -285,8 +285,8 @@ class DictionaryPage(SettingsPage):
         self.symbol_switch = Switch()
         group.add_row(SettingRow(
             "記号を自動で消す",
-            "下の一覧でチェックを外した記号を入力から消します。一覧にない記号は変えません。"
-            "英数字の途中にある一部の記号は保護します。",
+            "下の一覧でオフにした記号を入力から消します。一覧にない記号は変えません。"
+            "英数字の途中にある一部の記号は残します。",
             self.symbol_switch,
         ))
         self.add_section("残す記号")

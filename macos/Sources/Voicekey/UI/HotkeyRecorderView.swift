@@ -39,7 +39,7 @@ struct HotkeyRecorderView: View {
                 }
                 Spacer(minLength: 4)
                 if isRecording {
-                    Text("ESC で取り消し")
+                    Text("Esc で取り消し")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {

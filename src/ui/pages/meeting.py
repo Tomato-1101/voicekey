@@ -1,5 +1,5 @@
 """
-議事録・会議のページ
+Google Meet のページ
 
 並び・文言・欄の高さは Mac 版 MeetingTab に合わせる（会議に参加／記録中の発言／過去の議事録／
 文字起こしの方法／ボット用ブラウザのログイン／保存先）。
@@ -58,7 +58,7 @@ _BODY_UNSELECTED = "上の一覧から議事録を選ぶと、ここに本文が
 _BODY_EMPTY = "この議事録には発言がありません。"
 _SUMMARY_UNSELECTED = "上の一覧から議事録を選んでください。"
 _SUMMARY_NONE = "まだ要約がありません。「要約」を押すと作ります。"
-_NOTICE_DEFAULT = "要約は Groq の無料モデルで作り、議事録の隣に保存します。"
+_NOTICE_DEFAULT = "要約は Groq の無料モデルで作り、議事録と同じフォルダに保存します。"
 _METHOD_CAPTION = "Meet の字幕を読みます。話者名が残ります（認識は Google 側）。"
 _LANGUAGE_CAPTION = "会議で話される言語を選んでください。"
 _METHOD_NOTE = "参加中は変えられません。変えた設定は、次に参加したときから効きます。"
@@ -291,7 +291,7 @@ class _TranscriptList(QListWidget):
 
 class MeetingPage(SettingsPage):
     """
-    議事録・会議のページ。
+    Google Meet のページ。
 
     Attributes:
         url_input: 会議の URL
@@ -308,7 +308,7 @@ class MeetingPage(SettingsPage):
     """
 
     def __init__(self, ctx: PageContext, parent: Optional[QWidget] = None) -> None:
-        super().__init__("議事録・会議", parent)
+        super().__init__("Google Meet", parent)
         self.ctx = ctx
         self._bot = getattr(ctx, "meetbot", None)
         self._state = self._bot.state if self._bot is not None else rules.STATE_IDLE
@@ -446,7 +446,7 @@ class MeetingPage(SettingsPage):
         self.add_section("文字起こしの方法")
         group = self.add_group()
         group.add_row(SettingRow(
-            "文字起こしの方法", _METHOD_CAPTION, trailing=Text("Meet の字幕", size=13, role="secondary"),
+            "議事録の取り方", _METHOD_CAPTION, trailing=Text("Meet の字幕", size=13, role="secondary"),
         ))
         self.language_picker = Picker()
         self.language_picker.addItem("日本語", "ja")
@@ -456,7 +456,7 @@ class MeetingPage(SettingsPage):
         self.add_note(_METHOD_NOTE)
 
     def _build_login(self) -> None:
-        self.add_section("ボット用ブラウザのログイン（任意）")
+        self.add_section("ボット用の Google ログイン")
         group = self.add_group()
         self.open_login_button = CapsuleButton("ログイン画面を開く")
         self.open_login_button.clicked.connect(self._on_open_login)

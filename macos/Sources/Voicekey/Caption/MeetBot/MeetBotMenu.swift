@@ -2,7 +2,7 @@
 ///
 /// 入口は「会議に参加…」の 1 つだけ。URL を貼って参加させると、あとはボットが会議に入り
 /// 字幕を議事録へ書き続ける。状態（承認待ち・記録中・行数）はここと親項目の見出しに出す。
-/// 細かい設定とログイン状態の確認は設定の「議事録・会議」にまとめてある。
+/// 細かい設定とログイン状態の確認は設定の「Google Meet」にまとめてある。
 import AppKit
 import Foundation
 
@@ -13,7 +13,7 @@ final class MeetBotMenuController: NSObject, NSMenuDelegate {
 
     private weak var controller: AppController?
 
-    /// 設定の「議事録・会議」を開く
+    /// 設定の「Google Meet」を開く
     private let openSettings: () -> Void
 
     /// 親項目の見出し（動作中は状態を後ろに付ける）
@@ -118,7 +118,7 @@ final class MeetBotMenuController: NSObject, NSMenuDelegate {
         sourceItem.submenu = sourceMenu
         menu.addItem(sourceItem)
 
-        // 録音して文字起こしするときのエンジン（設定の「議事録・会議」ページと同じ一覧）
+        // 録音して文字起こしするときのエンジン（設定の「Google Meet」ページと同じ一覧）
         let recognition = CaptionSettings.meetRecognition
         let recognitionItem = NSMenuItem(title: "文字起こしエンジン", action: nil, keyEquivalent: "")
         let recognitionMenu = NSMenu()
@@ -162,7 +162,7 @@ final class MeetBotMenuController: NSObject, NSMenuDelegate {
         openFolder.target = self
         menu.addItem(openFolder)
 
-        let settings = NSMenuItem(title: "議事録・会議の設定…", action: #selector(openMeetSettings), keyEquivalent: "")
+        let settings = NSMenuItem(title: "Google Meet の設定…", action: #selector(openMeetSettings), keyEquivalent: "")
         settings.target = self
         menu.addItem(settings)
     }

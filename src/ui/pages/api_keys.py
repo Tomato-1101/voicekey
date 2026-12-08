@@ -55,7 +55,7 @@ def _fields() -> tuple:
     groq = engines.engine("groq")
     return (
         KeyField("Soniox", soniox.keyring_service, soniox.env_var),
-        KeyField("OpenAI", openai.keyring_service, openai.env_var, note="文字起こし（REST / ライブ）で共用"),
+        KeyField("OpenAI", openai.keyring_service, openai.env_var, note="通常・ライブの文字起こしで共用"),
         KeyField("Microsoft MAI（キー）", azure.keyring_service, azure.env_var),
         KeyField(
             "Microsoft MAI（エンドポイント）",
@@ -66,7 +66,7 @@ def _fields() -> tuple:
         ),
         KeyField("ElevenLabs", eleven.keyring_service, eleven.env_var),
         KeyField(
-            "Groq", groq.keyring_service, groq.env_var, note="文字起こしと文章の自動整形・翻訳入力で共用"
+            "Groq", groq.keyring_service, groq.env_var, note="文字起こし・文章の整形・翻訳して入力で共用"
         ),
     )
 
@@ -74,7 +74,7 @@ def _fields() -> tuple:
 FIELDS = _fields()
 
 _INTRO = (
-    "使う文字起こしエンジンのキーだけ入れれば動きます。キーはこの PC の Windows の資格情報マネージャー"
+    "使う文字起こしエンジンのキーだけ入れれば動きます。キーはこの PC の資格情報マネージャー"
     "（アプリ専用の項目）に保存され、画面やログには表示しません。"
 )
 _SAVE_FAILED = (
@@ -150,7 +150,7 @@ class _KeyRow(BlockRow):
         if self._stored:
             self.status.show_message("✓ アプリに保存済み", "ok")
         elif os.environ.get(self.field.env_var):
-            self.status.show_message("✓ 環境変数から読込", "ok")
+            self.status.show_message("✓ 環境変数から読み込み", "ok")
         else:
             self.status.show_message("未設定", "secondary")
         self._update_buttons()

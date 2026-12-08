@@ -1,4 +1,4 @@
-/// 設定ウィンドウの「議事録・会議」タブ
+/// 設定ウィンドウの「Google Meet」タブ
 ///
 /// 「Google のやつに入る機能とかも、使い方がわかんない」（2026-10-11 ユーザー）への対応。
 /// 参加 → 会議中の発言を見る → 過去の議事録を読む・要約する、までをこの 1 画面で済むようにする
@@ -12,7 +12,7 @@
 import AppKit
 import SwiftUI
 
-/// 議事録・会議タブ
+/// Google Meet タブ
 @available(macOS 26.0, *)
 struct MeetBotSettingsTab: View {
 
@@ -377,7 +377,7 @@ private struct MeetBotSettingsContent: View {
         HStack(spacing: 6) {
             switch notes.notice {
             case .none:
-                Text("要約は Groq の無料モデルで作り、議事録の隣に保存します。").foregroundStyle(.secondary)
+                Text("要約は Groq の無料モデルで作り、議事録と同じフォルダに保存します。").foregroundStyle(.secondary)
             case let .info(text):
                 Label(text, systemImage: "checkmark.circle").foregroundStyle(.secondary)
             case let .progress(text):
@@ -454,7 +454,7 @@ private struct MeetBotSettingsContent: View {
     // MARK: - ログイン（任意）
 
     private var loginSection: some View {
-        Section("ボット用ブラウザのログイン（任意）") {
+        Section("ボット用の Google ログイン") {
             LabeledContent {
                 Button("ログイン画面を開く") { bot.showLoginWindow() }
                     .disabled(!chromeInstalled || bot.state.isActive)

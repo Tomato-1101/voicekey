@@ -1,5 +1,5 @@
 """
-設定ウィンドウの「ダッシュボード」ページ
+設定ウィンドウの「ホーム」ページ
 
 Mac 版 UI/HomeView.swift と同じ並び・同じ文言で、入力の実績・API の利用料金・マイクテスト・
 セットアップの導線・アプリ別の使用状況・最近の履歴を見せる。
@@ -656,12 +656,12 @@ class HomePage(QWidget):
     # ----- 組み立て -----
 
     def _build_header(self, body: QVBoxLayout) -> None:
-        """見出し「ダッシュボード」と、今日の入力の一言。"""
+        """見出し「ホーム」と、今日の入力の一言。"""
         head = QVBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(2)
         # ほかのページと同じく Windows の「設定」アプリのページ名の大きさ（28・Semibold）
-        head.addWidget(Text("ダッシュボード", size=28, weight=QFont.Weight.DemiBold))
+        head.addWidget(Text("ホーム", size=28, weight=QFont.Weight.DemiBold))
         self.subtitle = MessageLabel(lines=1, size=12)
         head.addWidget(self.subtitle)
         body.addLayout(head)

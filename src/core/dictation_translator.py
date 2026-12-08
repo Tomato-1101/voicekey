@@ -38,7 +38,7 @@ DEFAULT_TRANSLATE_ONCE_KEY: str = "<shift_r>"
 # 翻訳に失敗して原文を貼ったときの通知（Mac 版と同じ文言）
 FAILED_NOTICE: str = "翻訳できなかったため原文を入力しました"
 # 設定画面に出す注記（Mac 版と同じ文言）
-DOUBLE_LLM_NOTE: str = "整形と同時に使うと、整形と翻訳で 2 回 LLM を呼びます"
+DOUBLE_LLM_NOTE: str = "整形と同時に使うと、整形と翻訳で AI を 2 回呼びます"
 
 _LANGUAGE_NAMES: Dict[str, str] = dict(TARGET_LANGUAGES)
 

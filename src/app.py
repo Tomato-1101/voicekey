@@ -2018,7 +2018,7 @@ class VoicekeyApp(QObject):
         box.setText(
             f"voicekey の動作には「{names}」権限が必要です。\n\n"
             "システム設定でこのアプリ（ターミナル / Python）を許可し、\n"
-            "voicekey を再起動してください。許可されるまでホットキーは反応しません。"
+            "voicekey を再起動してください。許可されるまで録音キーは反応しません。"
         )
         open_button = box.addButton("システム設定を開く", QMessageBox.ButtonRole.AcceptRole)
         box.addButton("後で", QMessageBox.ButtonRole.RejectRole)

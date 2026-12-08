@@ -88,7 +88,7 @@ final class ApiKeyResolutionTests: XCTestCase {
     /// 状態表示の文言（設定 › API キー の各行）
     func testStatusLabels() {
         XCTAssertEqual(APIKeySource.app.statusLabel, "アプリに保存済み")
-        XCTAssertEqual(APIKeySource.centralKeychain.statusLabel, "中央 Keychain から読込")
-        XCTAssertEqual(APIKeySource.environment.statusLabel, "環境変数から読込")
+        XCTAssertEqual(APIKeySource.centralKeychain.statusLabel, "共有 Keychain から読み込み")
+        XCTAssertEqual(APIKeySource.environment.statusLabel, "環境変数から読み込み")
     }
 }

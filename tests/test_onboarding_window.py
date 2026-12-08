@@ -218,7 +218,7 @@ class TestOnboardingWindow(unittest.TestCase):
             self.assertIn("<f3>", joined)
             self.assertIn("Soniox", joined)  # スロット 1 の既定エンジン
             self.assertIn("Groq", joined)    # スロット 2 の既定エンジン
-            self.assertIn("録音キー 1（メイン）", joined)
+            self.assertIn("録音キー 1", joined)
 
     def test_finish_emits_once(self):
         from src.ui.onboarding_window import _STEP_SUMMARY

@@ -19,7 +19,7 @@ from ..components import CapsuleButton, Picker, Segmented, SettingRow, Switch
 from .context import PageContext
 from .widgets import HotkeyInput, SettingsPage, add_row_message, trailing_box
 
-# 録音のしかた（保存値, 表示名）。表示名は Mac 版 HotkeyMode の表示と同じ
+# キーの押し方（保存値, 表示名）。表示名は Mac 版 HotkeyMode の表示と同じ
 MODE_OPTIONS = (
     (HotkeyMode.HOLD.value, "押している間だけ"),
     (HotkeyMode.TOGGLE.value, "押すたびに開始・停止"),
@@ -28,7 +28,7 @@ MODE_OPTIONS = (
 # 設定ファイルに無いときの既定（ホットキー, エンジン）。Windows の既定キーは F2 / F3
 SLOT_DEFAULTS = {1: ("<f2>", "soniox"), 2: ("<f3>", "groq")}
 
-TITLES = {1: "録音キー 1（メイン）", 2: "録音キー 2（サブ）"}
+TITLES = {1: "録音キー 1", 2: "録音キー 2"}
 
 _DUPLICATE_WARNING = "もう一方の録音キーと同じキーです。どちらかを変えてください"
 
@@ -60,16 +60,16 @@ class SlotPage(SettingsPage):
         self.add_section("キー")
         keys = self.add_group()
         self.hotkey_input = HotkeyInput(platform_adapter=ctx.platform, empty_label="未割り当て")
-        self.unassign_button = CapsuleButton("割り当てを外す")
+        self.unassign_button = CapsuleButton("外す")
         hotkey_row = SettingRow(
-            "ホットキー",
-            "クリックしてキーを押すと割り当てます。ESC で取り消し。",
+            "録音キー",
+            "枠をクリックしてキーを押すと割り当てます（Esc で取り消し）。",
             trailing_box(self.hotkey_input, self.unassign_button),
         )
         self.duplicate_message = add_row_message(hotkey_row)
         keys.add_row(hotkey_row)
         self.mode_segmented = Segmented([label for _, label in MODE_OPTIONS])
-        keys.add_row(SettingRow("録音のしかた", trailing=self.mode_segmented))
+        keys.add_row(SettingRow("キーの押し方", trailing=self.mode_segmented))
 
         # ----- 文字起こし -----
         self.add_section("文字起こし")
@@ -77,7 +77,7 @@ class SlotPage(SettingsPage):
         self.engine_picker = Picker()
         for eng in engines.ENGINES:
             self.engine_picker.addItem(eng.label, eng.id)
-        engine_row = SettingRow("エンジン", trailing=self.engine_picker)
+        engine_row = SettingRow("文字起こしエンジン", trailing=self.engine_picker)
         self.engine_caption = add_row_message(engine_row, lines=_CAPTION_LINES)
         transcribe.add_row(engine_row)
         self.model_picker = Picker()
@@ -86,8 +86,8 @@ class SlotPage(SettingsPage):
         self.model_message = add_row_message(model_row, lines=2)
         transcribe.add_row(model_row)
 
-        # ----- 整形 -----
-        self.add_section("整形")
+        # ----- 文章の整形 -----
+        self.add_section("文章の整形")
         shaping = self.add_group()
         self.format_switch = Switch()
         shaping.add_row(SettingRow("文章を自動で整える", trailing=self.format_switch))

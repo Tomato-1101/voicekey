@@ -17,19 +17,19 @@ from .context import PageContext
 from .widgets import HotkeyInput, SettingsPage, add_row_message, trailing_box
 
 _ONCE_CAPTION = (
-    "録音中にこのキーを押すと（録音キーと同時でも、話している途中でも）、その回だけ翻訳して貼り付けます。"
-    "翻訳される回は録音中の表示に「→EN」のような印が出ます。録音中にもう一度押すと取り消せます。"
+    "録音中（録音キーと同時でも途中でも）に押すと、その回だけ翻訳して入力します。"
+    "有効な間は「→EN」などの印が出て、もう一度押すと取り消せます。"
 )
 _ALWAYS_CAPTION = (
     "話した内容を毎回翻訳してから貼り付けます（例: 日本語で話す → 英語が入力される）。"
     "タスクトレイの「いつも翻訳して入力」でも切り替えられます。"
 )
-_ENGINE_LABEL = "Groq（LLM・APIキーが必要）"
-_ENGINE_CAPTION = "Groq の LLM で翻訳します。話し言葉のニュアンスに強い代わりに、通信と API キーが必要です。"
+_ENGINE_LABEL = "Groq（API キーが必要）"
+_ENGINE_CAPTION = "Groq の AI で翻訳します。話し言葉のニュアンスに強い代わりに、通信と API キーが必要です。"
 _FOOTER = (
-    "「文章を自動で整える」と同時に使うと、整形と翻訳で 2 回 LLM を呼びます。"
+    "「文章を自動で整える」と同時に使うと、整形と翻訳で AI を 2 回呼びます。"
     "速さを優先するなら、録音キーの設定で整形をオフにしてください。"
-    "翻訳に失敗したときは原文がそのまま入力されます（文章を失いません）。"
+    "翻訳に失敗しても原文をそのまま入力するので、文章は失われません。"
 )
 
 
@@ -48,8 +48,8 @@ class TranslatePage(SettingsPage):
 
         group = self.add_group()
         self.once_input = HotkeyInput(platform_adapter=ctx.platform, empty_label="クリックして設定")
-        self.once_clear = CapsuleButton("クリア")
-        # クリアは割り当てがあるときだけ見せる。消えても場所は残して欄の位置を動かさない
+        self.once_clear = CapsuleButton("外す")
+        # 外すは割り当てがあるときだけ見せる。消えても場所は残して欄の位置を動かさない
         policy = self.once_clear.sizePolicy()
         policy.setRetainSizeWhenHidden(True)
         self.once_clear.setSizePolicy(policy)
@@ -61,13 +61,13 @@ class TranslatePage(SettingsPage):
         group.add_row(once_row)
 
         self.always_switch = Switch()
-        group.add_row(SettingRow("常に翻訳して入力する", _ALWAYS_CAPTION, self.always_switch))
+        group.add_row(SettingRow("いつも翻訳して入力する", _ALWAYS_CAPTION, self.always_switch))
 
         group = self.add_group()
         self.target_picker = Picker()
         for code, label in dictation_translator.TARGET_LANGUAGES:
             self.target_picker.addItem(label, code)
-        group.add_row(SettingRow("入力する言語", trailing=self.target_picker))
+        group.add_row(SettingRow("翻訳先の言語", trailing=self.target_picker))
         group.add_row(SettingRow("翻訳エンジン", _ENGINE_CAPTION, Text(_ENGINE_LABEL, size=13)))
         self.model_picker = Picker()
         self.model_picker.setMinimumWidth(220)

@@ -2581,7 +2581,7 @@ final class AppController: ObservableObject {
 
         var problems: [String] = []
         if !tapCreated {
-            problems.append("「入力監視」が許可されていません（ホットキーが反応しません）")
+            problems.append("「入力監視」が許可されていません（録音キーが反応しません）")
         }
         if !axTrusted {
             problems.append("「アクセシビリティ」が許可されていません（テキスト貼り付けができません）")

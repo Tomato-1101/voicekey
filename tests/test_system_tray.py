@@ -81,7 +81,7 @@ class TestSystemTrayMenu(unittest.TestCase):
         self.assertEqual(sub, [
             "参加していません", "文字起こし: Meet の字幕", "-", "会議に参加…", "会議を始める", "-",
             "ボット用ブラウザで Google にログイン…", "-",
-            "最新の議事録を開く", "議事録フォルダを開く", "議事録・会議の設定…",
+            "最新の議事録を開く", "議事録フォルダを開く", "Google Meet の設定…",
         ])
         bot.state_changed.emit("recording", "")
         self.assertEqual(self.tray._meet_menu.title(), "Meet 議事録ボット（参加中）")

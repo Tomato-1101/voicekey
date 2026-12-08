@@ -961,8 +961,8 @@ struct OnboardingView: View {
                 Text("これだけ覚えれば、もう準備完了です。")
                     .font(.system(size: 15)).foregroundStyle(.secondary)
                 HStack(spacing: 14) {
-                    SummaryHotkeyCard(title: "録音キー 1（メイン）", slot: model.config.slot1)
-                    SummaryHotkeyCard(title: "録音キー 2（サブ）", slot: model.config.slot2)
+                    SummaryHotkeyCard(title: "録音キー 1", slot: model.config.slot1)
+                    SummaryHotkeyCard(title: "録音キー 2", slot: model.config.slot2)
                 }
                 Text("設定はいつでも、メニューバーのアイコンから変えられます。")
                     .font(.footnote).foregroundStyle(.secondary)
