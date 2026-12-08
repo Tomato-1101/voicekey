@@ -212,9 +212,12 @@ class TestDictionaryPageTools(unittest.TestCase):
 
     def test_import_cancel_changes_nothing(self):
         page = self._page()
-        with mock.patch(
-            "src.ui.pages.dictionary.DictionaryImportDialog.exec", return_value=QDialog.DialogCode.Rejected
-        ):
+        # 差し替えは普通の関数で行う。MagicMock をクラスの属性に置くと、ダイアログがシグナルを
+        # 接続する時に PySide6 がクラスの中身を調べて異常終了する（Python 3.14.3＋PySide6 6.11 で確認）
+        def fake_exec(dialog):
+            return QDialog.DialogCode.Rejected
+
+        with mock.patch("src.ui.pages.dictionary.DictionaryImportDialog.exec", fake_exec):
             self.assertIsNone(page.open_import("ボイスキー → voicekey"))
         self.assertEqual([row.rule()["from"] for row in page.rows], ["クロード"])
 

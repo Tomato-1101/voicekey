@@ -20,6 +20,8 @@ voicekeyの変更履歴を記録するファイルです。
 - 新しい作業フォルダで `build_app.sh` を回すと、旧製品版のアカウント画面とログイン手順が出るアプリができていた。
   種別のファイル（`EmbeddedKeys.generated.swift`）が無い時に作る既定を、スタブ（`isPersonal=false`）から personal 版に変えた。
   配布物（`build_release.sh`）には元から出ていない。
+- Python のテスト `test_dictionary_import_ui` が Mac（Python 3.14.3＋PySide6 6.11）で異常終了し、全体の合否が出なかった。
+  ダイアログの `exec` を MagicMock で差し替えていたのを普通の関数に変えた（テストだけの変更）。
 
 ### Changed（Mac のみ）
 - キーを押してから録音が始まるまでを短くした（検証モードの計測で中央値 83ms → 73〜80ms）。マイクの起動を、HUD の表示・前面アプリのアイコン取得・ライブ文字起こしの接続より先に仕掛ける。
