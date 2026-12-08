@@ -10,6 +10,11 @@
 - 両 OS に存在する変更は Mac / Windows 同時実装。README・OVERVIEW・CHANGELOG はコードと同じコミットで更新。
 - 文字起こしエンジン（スロットの backend）の切替は本人の判断。Claude は変えない（10-01 時点は右⌥・右⌘とも apple_local）。
 
+## 押下→録音開始の短縮（Neon 実装・12-08 更新）
+- 目的: 本人が「Neon に最適化させる」を試したい。対象はキー押下→録音開始。実装は Gemini 4 Neon、Claude は見張り（本人指示）。
+- 現状: 57dec0a・45a0353 で main に push、`.claude/worktrees/neon-latency/macos/dist` を組み立てて起動中（それまで動いていた voice-input-screenshot-f10edc の dist から入れ替え）。検証モードの中央値 83ms → 80ms。テスト 765 件通過。未リリース（CHANGELOG の Unreleased 2026-12-08）。
+- 次にやること: 本人の実使用ログで `[録音] 押下→IO開始` が縮んだか・押してすぐ離した時に音声が捨てられないかを見る。次のリリースに含める。
+
 ## STT エンジン入れ替え・API 料金表示（10-02 06:45 更新）
 - 目的: 本人決定（10-01）の追加・削除を Mac に実装（Windows は開発停止中）。本人は主に日本語（混在は重視しない）。
 - 現状: 3f207c9 で push・dist 入替済み。追加＝Soniox stt-rt-v5（ライブ・新規の既定）／gpt-transcribe／MAI-Transcribe-2／scribe_v2。
