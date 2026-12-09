@@ -134,9 +134,10 @@ final class SttProviderRequestTests: XCTestCase {
 
     func testSonioxConfigJSON() throws {
         let obj = try configObject(SonioxLiveTranscriber.configJSON(
-            apiKey: "test-key", model: "stt-rt-v5", language: "en", prompt: "  voicekey, Soniox  "
+            model: "stt-rt-v5", language: "en", prompt: "  voicekey, Soniox  "
         ))
-        XCTAssertEqual(obj["api_key"] as? String, "test-key")
+        // キーは設定に入れず、接続時のヘッダーで送る（設定の api_key は 2027-01-15 に止まる）
+        XCTAssertNil(obj["api_key"])
         XCTAssertEqual(obj["model"] as? String, "stt-rt-v5")
         XCTAssertEqual(obj["audio_format"] as? String, "pcm_s16le")
         XCTAssertEqual(obj["sample_rate"] as? Int, 16000)
@@ -150,10 +151,18 @@ final class SttProviderRequestTests: XCTestCase {
     /// 言語が空（自動判定）なら language_hints 自体を付けない、プロンプトが空なら context も付けない
     func testSonioxConfigJSONDefaults() throws {
         let obj = try configObject(SonioxLiveTranscriber.configJSON(
-            apiKey: "test-key", model: "stt-rt-v5", language: "", prompt: "   "
+            model: "stt-rt-v5", language: "", prompt: "   "
         ))
         XCTAssertNil(obj["language_hints"])
         XCTAssertNil(obj["context"])
+    }
+
+    /// キーは接続要求の Authorization ヘッダーに載せる（接続先はそのまま）
+    func testSonioxRequestCarriesKeyInHeader() throws {
+        let url = try XCTUnwrap(URL(string: "wss://stt-rt.jp.soniox.com/transcribe-websocket"))
+        let request = SonioxLiveTranscriber.request(endpoint: url, apiKey: "test-key")
+        XCTAssertEqual(request.url, url)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test-key")
     }
 
     /// 録音全体の再送で finish を待つ上限: 3 秒＋音声長の半分、最大 15 秒

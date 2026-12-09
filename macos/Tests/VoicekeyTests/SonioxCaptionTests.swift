@@ -161,7 +161,8 @@ final class SonioxCaptionTests: XCTestCase {
     /// 翻訳モードだけ翻訳を付け、速さ重視のエンドポイント設定で送る
     func testConfigJSON() throws {
         guard #available(macOS 26.0, *) else { throw XCTSkip("ライブ字幕は macOS 26 以降") }
-        let translate = try object(SonioxCaptionStream.configJSON(apiKey: "test-key", translates: true, language: "en"))
+        let translate = try object(SonioxCaptionStream.configJSON(translates: true, language: "en"))
+        XCTAssertNil(translate["api_key"], "キーは接続時のヘッダーで送る（設定には入れない）")
         XCTAssertEqual(translate["model"] as? String, "stt-rt-v5")
         XCTAssertEqual(translate["audio_format"] as? String, "pcm_s16le")
         XCTAssertEqual(translate["sample_rate"] as? Int, 16000)
@@ -172,7 +173,7 @@ final class SonioxCaptionTests: XCTestCase {
         let translation = try XCTUnwrap(translate["translation"] as? [String: String])
         XCTAssertEqual(translation, ["type": "one_way", "target_language": "ja"])
 
-        let transcribe = try object(SonioxCaptionStream.configJSON(apiKey: "test-key", translates: false, language: "ja"))
+        let transcribe = try object(SonioxCaptionStream.configJSON(translates: false, language: "ja"))
         XCTAssertNil(transcribe["translation"], "文字起こしモードで翻訳を頼んでいる（余計な処理）")
         XCTAssertEqual(transcribe["language_hints"] as? [String], ["ja"])
     }

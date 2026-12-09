@@ -169,14 +169,14 @@ final class RecognitionHintsTests: XCTestCase {
 
     func testSonioxConfigCarriesTermsBesidePrompt() throws {
         let ctx = try context(SonioxLiveTranscriber.configJSON(
-            apiKey: "test-key", model: "stt-rt-v5", language: "ja", prompt: "会議の話", terms: ["voicekey", "Groq"]))
+            model: "stt-rt-v5", language: "ja", prompt: "会議の話", terms: ["voicekey", "Groq"]))
         XCTAssertEqual(ctx?["text"] as? String, "会議の話")
         XCTAssertEqual(ctx?["terms"] as? [String], ["voicekey", "Groq"])
     }
 
     func testSonioxConfigWithOnlyTerms() throws {
         let ctx = try context(SonioxLiveTranscriber.configJSON(
-            apiKey: "test-key", model: "stt-rt-v5", language: "ja", prompt: "", terms: ["voicekey"]))
+            model: "stt-rt-v5", language: "ja", prompt: "", terms: ["voicekey"]))
         XCTAssertNil(ctx?["text"])
         XCTAssertEqual(ctx?["terms"] as? [String], ["voicekey"])
     }
@@ -184,7 +184,7 @@ final class RecognitionHintsTests: XCTestCase {
     /// 言葉もプロンプトも無ければ context ごと送らない（今までと同じ）
     func testSonioxConfigWithoutTermsHasNoContext() throws {
         XCTAssertNil(try context(SonioxLiveTranscriber.configJSON(
-            apiKey: "test-key", model: "stt-rt-v5", language: "ja", prompt: "", terms: [])))
+            model: "stt-rt-v5", language: "ja", prompt: "", terms: [])))
     }
 
     /// context の上限（超えると認識ごと失敗する）に収まる分だけ渡す

@@ -13,6 +13,22 @@ import Network
 import XCTest
 @testable import voicekey
 
+/// 接続要求のヘッダーを、サーバーの初期化より前に作るハンドラから書き込むための入れ物
+private final class UpgradeHeaders: @unchecked Sendable {
+    private let lock = NSLock()
+    private var headers: [(name: String, value: String)] = []
+
+    func record(_ additional: [(name: String, value: String)]) {
+        lock.lock(); defer { lock.unlock() }
+        headers = additional
+    }
+
+    func value(for name: String) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        return headers.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.value
+    }
+}
+
 /// テスト用のローカル WebSocket サーバー（127.0.0.1 の空きポートだけで待ち受ける）
 private final class LocalWebSocketServer: @unchecked Sendable {
 
@@ -31,6 +47,8 @@ private final class LocalWebSocketServer: @unchecked Sendable {
     private var connections: [NWConnection] = []
     private let closeOnConnect: Bool
     private let responder: Responder
+    /// 接続要求（WebSocket への切り替え）に付いてきた HTTP ヘッダーの記録
+    private let upgradeHeaders = UpgradeHeaders()
 
     /// - Parameters:
     ///   - closeOnConnect: 接続（ハンドシェイク完了）直後にサーバーから切る
@@ -39,6 +57,12 @@ private final class LocalWebSocketServer: @unchecked Sendable {
         let params = NWParameters.tcp
         let ws = NWProtocolWebSocket.Options()
         ws.autoReplyPing = true
+        // 接続要求のヘッダーを控える（キーが Authorization ヘッダーで届くことを確かめるため）
+        let headers = upgradeHeaders
+        ws.setClientRequestHandler(DispatchQueue(label: "voicekey.test.local-ws.upgrade")) { _, additional in
+            headers.record(additional)
+            return NWProtocolWebSocket.Response(status: .accept, subprotocol: nil)
+        }
         params.defaultProtocolStack.applicationProtocols.insert(ws, at: 0)
         // ループバックだけで待ち受ける（外から届かない・ファイアウォールの許可も要らない）
         params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
@@ -81,6 +105,11 @@ private final class LocalWebSocketServer: @unchecked Sendable {
     func receivedFrames() -> [Frame] {
         lock.lock(); defer { lock.unlock() }
         return frames
+    }
+
+    /// 接続要求に付いてきたヘッダーの値（名前の大文字小文字は区別しない。無ければ nil）
+    func upgradeHeader(_ name: String) -> String? {
+        upgradeHeaders.value(for: name)
     }
 
     func sendText(_ text: String, on connection: NWConnection, then: (() -> Void)? = nil) {
@@ -181,7 +210,10 @@ final class SonioxSessionLocalServerTests: XCTestCase {
 
         guard case .text(let config) = frames[0] else { return XCTFail("最初は設定 JSON（text）: \(frames[0])") }
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(config.utf8)) as? [String: Any])
-        XCTAssertEqual(obj["api_key"] as? String, "test-key")
+        // キーは接続要求の Authorization ヘッダーで届き、設定 JSON には入らない
+        // （設定の api_key は Soniox が 2027-01-15 に止める）
+        XCTAssertEqual(server.upgradeHeader("Authorization"), "Bearer test-key")
+        XCTAssertNil(obj["api_key"])
         XCTAssertEqual(obj["model"] as? String, "stt-rt-v5")
         XCTAssertEqual(obj["language_hints"] as? [String], ["ja"])
 
@@ -226,7 +258,7 @@ final class SonioxSessionLocalServerTests: XCTestCase {
     // (c) error_code 401 の応答 → 終わり方は failed で、コードと種別を保持する
     func testErrorResponseKeepsCode() async throws {
         let server = try LocalWebSocketServer { frame, server, connection in
-            if case .text(let text) = frame, text.contains("api_key") {
+            if case .text(let text) = frame, text.contains("\"model\"") {
                 server.sendText(
                     #"{"error_code":401,"error_type":"unauthenticated","error_message":"Invalid API key"}"#,
                     on: connection

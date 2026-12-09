@@ -9,7 +9,9 @@
 //  取れなかったときは、Transcriber が録音全体を新しいセッションへ流し直して救う。
 //
 //  プロトコルの要点:
-//  - 接続直後の最初のテキストフレームで設定 JSON（api_key・モデル・音声形式・言語ヒント）を送る
+//  - キーは接続するときの Authorization ヘッダーで送る（設定 JSON に api_key を入れる古い方式は
+//    Soniox が 2027-01-15 に止める）。キーの誤り・権限不足は接続の失敗ではなく、接続後のエラー応答で届く
+//  - 接続直後の最初のテキストフレームで設定 JSON（モデル・音声形式・言語ヒント）を送る
 //  - 音声は Int16 LE の生バイナリフレームで送る（base64 も リサンプルも不要）
 //  - 停止は 200ms の無音 → {"type":"finalize"} → 長さ 0 のバイナリフレーム。
 //    <fin> トークンが来た時点で確定文が揃う（"finished":true を待たずに返す）
@@ -165,12 +167,12 @@ final class SonioxLiveTranscriber: LiveTranscribing, @unchecked Sendable {
     /// 接続直後に送る設定 JSON（テストから組み立て結果を確かめるため static に切り出している）。
     /// 言語が空（設定の「自動判定」）なら language_hints 自体を送らない＝Soniox の自動判定に任せる。
     /// language_hints_strict は送らない＝ヒント外の言語（英単語の混在など）も認識させる。
+    /// キーはここに入れない（接続時のヘッダーで送る。`request(endpoint:apiKey:)`）。
     static func configJSON(
-        apiKey: String, model: String, language: String, prompt: String, terms: [String] = []
+        model: String, language: String, prompt: String, terms: [String] = []
     ) -> String {
         let lang = language.trimmingCharacters(in: .whitespaces)
         var payload: [String: Any] = [
-            "api_key": apiKey,
             "model": model,
             "audio_format": "pcm_s16le",
             "sample_rate": sampleRate,
@@ -189,6 +191,14 @@ final class SonioxLiveTranscriber: LiveTranscribing, @unchecked Sendable {
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
               let json = String(data: data, encoding: .utf8) else { return "" }
         return json
+    }
+
+    /// キーを Authorization ヘッダーに載せた接続要求を作る（ライブ字幕の接続もこれを使う）。
+    /// Soniox は設定 JSON の api_key を 2027-01-15 に受け付けなくなるため、接続時に渡す。
+    static func request(endpoint: URL, apiKey: String) -> URLRequest {
+        var request = URLRequest(url: endpoint)
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        return request
     }
 
     /// Float32 [-1, 1] → Int16 LE（pcm_s16le）。範囲外はクリップする
@@ -249,7 +259,7 @@ final class SonioxLiveTranscriber: LiveTranscribing, @unchecked Sendable {
 
     /// WebSocket を開き、設定 JSON → 退避 PCM のフラッシュ → 受信開始まで行う。
     private func connect(key: String, endpoint: URL) {
-        let task = Self.sharedSession.webSocketTask(with: endpoint)
+        let task = Self.sharedSession.webSocketTask(with: Self.request(endpoint: endpoint, apiKey: key))
 
         lock.lock()
         if cancelled || done {
@@ -263,7 +273,7 @@ final class SonioxLiveTranscriber: LiveTranscribing, @unchecked Sendable {
         // 設定・退避 PCM（・終端）を送信キューへ積み切る。積むだけなので lock はすぐ外れる
         task.resume()
         let sessionLog = self.sessionLog
-        task.send(.string(Self.configJSON(apiKey: key, model: model, language: language, prompt: prompt, terms: terms))) { error in
+        task.send(.string(Self.configJSON(model: model, language: language, prompt: prompt, terms: terms))) { error in
             if let error {
                 log.error("Soniox: 設定送信エラー: \(error.localizedDescription)")
                 sessionLog?.sendFailed(error, what: "設定")

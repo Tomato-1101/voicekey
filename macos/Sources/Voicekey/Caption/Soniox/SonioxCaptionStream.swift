@@ -234,10 +234,10 @@ final class SonioxCaptionStream: @unchecked Sendable {
         self.assembler = SonioxCaptionAssembler(translates: translates)
     }
 
-    /// 接続直後に送る設定 JSON（テストから組み立てを確かめるため static に出している）
-    static func configJSON(apiKey: String, translates: Bool, language: String) -> String {
+    /// 接続直後に送る設定 JSON（テストから組み立てを確かめるため static に出している）。
+    /// キーはここに入れず、接続時の Authorization ヘッダーで送る（古い方式は 2027-01-15 に止まる）
+    static func configJSON(translates: Bool, language: String) -> String {
         var payload: [String: Any] = [
-            "api_key": apiKey,
             "model": model,
             "audio_format": "pcm_s16le",
             "sample_rate": sampleRate,
@@ -371,10 +371,11 @@ final class SonioxCaptionStream: @unchecked Sendable {
         guard !isStopped, !isFinishing, let apiKey, let endpoint else { return }
         connection += 1
         let current = connection
-        let task = Self.session.webSocketTask(with: endpoint)
+        let task = Self.session.webSocketTask(
+            with: SonioxLiveTranscriber.request(endpoint: endpoint, apiKey: apiKey))
         task.resume()
         // 設定は最初のフレームでなければならない（音声より先に届く必要がある）
-        task.send(.string(Self.configJSON(apiKey: apiKey, translates: translates, language: language))) { _ in }
+        task.send(.string(Self.configJSON(translates: translates, language: language))) { _ in }
         for chunk in pending { task.send(.data(chunk)) { _ in } }
         pending.removeAll()
         pendingBytes = 0

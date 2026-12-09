@@ -660,8 +660,9 @@ class SonioxStreamer(StreamingTranscriber):
     """
     Soniox のリアルタイム文字起こし。
 
-    最初のテキストフレームで設定（キー・モデル・音声形式）を送り、以降は 16bit PCM を
-    そのままバイナリで送る。応答は「トークン」の並びで、確定したものは二度と変わらない。
+    キーは接続するときの Authorization ヘッダーで送る（設定フレームに api_key を入れる古い方式は
+    Soniox が 2027-01-15 に止める）。最初のテキストフレームで設定（モデル・音声形式）を送り、
+    以降は 16bit PCM をそのままバイナリで送る。応答は「トークン」の並びで、確定したものは二度と変わらない。
     """
 
     engine_id = "soniox"
@@ -669,12 +670,11 @@ class SonioxStreamer(StreamingTranscriber):
     def _open(self, key: str):
         """キーに合うリージョンへ接続する（判定できなければ米国へ）。"""
         region = soniox_region(key) or "us"
-        return _connect_ws(_SONIOX_WS_URLS[region])
+        return _connect_ws(_SONIOX_WS_URLS[region], {"Authorization": f"Bearer {key}"})
 
     def _opening_frames(self, key: str) -> list:
-        """設定フレームを作る（Soniox はキーをヘッダーではなくここで渡す）。"""
+        """設定フレームを作る（キーは入れない。接続時のヘッダーで渡してある）。"""
         config = {
-            "api_key": key,
             "model": self.model,
             "audio_format": "pcm_s16le",
             "sample_rate": SAMPLE_RATE,

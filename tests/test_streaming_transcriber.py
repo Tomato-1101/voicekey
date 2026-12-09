@@ -245,7 +245,10 @@ class TestSonioxRegion(_StreamTestCase):
 
     def test_open_connects_to_resolved_region(self):
         SonioxStreamer("stt-rt-v5")._open("K")
-        self.assertEqual(self.connections, [(stream_mod._SONIOX_WS_URLS["jp"], None)])
+        self.assertEqual(
+            self.connections,
+            [(stream_mod._SONIOX_WS_URLS["jp"], {"Authorization": "Bearer K"})],
+        )
 
     def test_open_falls_back_to_us(self):
         with patch.object(stream_mod, "_probe_status", lambda url, key: 0):
@@ -346,7 +349,6 @@ class TestSonioxFrames(_StreamTestCase):
         s = SonioxStreamer("stt-rt-v5", "ja", prompt=" VoiceKey ")
         (frame,) = s._opening_frames("K")
         self.assertEqual(json.loads(frame), {
-            "api_key": "K",
             "model": "stt-rt-v5",
             "audio_format": "pcm_s16le",
             "sample_rate": 16000,
@@ -449,10 +451,14 @@ class TestSonioxSession(_StreamTestCase):
         self.assertFalse(s.failed)
         # 接続を閉じるのは別スレッド（finish は待たない）
         self.assertTrue(_wait_until(lambda: self.ws.closed))
-        self.assertEqual(self.connections[0][0], stream_mod._SONIOX_WS_URLS["jp"])
+        # キーは接続時のヘッダーで送り、設定フレームには入れない（古い方式は 2027-01-15 に止まる）
+        self.assertEqual(
+            self.connections[0],
+            (stream_mod._SONIOX_WS_URLS["jp"], {"Authorization": "Bearer TEST-KEY"}),
+        )
         # 送った順: 設定 → 音声 → 無音 → finalize → 空
         sent = self.ws.sent
-        self.assertEqual(json.loads(sent[0])["api_key"], "TEST-KEY")
+        self.assertNotIn("api_key", json.loads(sent[0]))
         self.assertEqual(len(sent[1]), 3200)
         self.assertEqual(sent[2], bytes(6400))
         self.assertEqual(json.loads(sent[3]), {"type": "finalize"})

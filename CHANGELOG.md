@@ -4,6 +4,11 @@ voicekeyの変更履歴を記録するファイルです。
 
 ## [Unreleased] - 2026-12-10
 
+### Changed（Mac・Windows）
+- Soniox へのキーの送り方を、接続するときの `Authorization: Bearer` ヘッダーに変えた（音声入力・ライブ字幕・Windows の音声入力の 3 か所）。
+  これまでは接続後の最初の設定メッセージに `api_key` を入れていたが、Soniox はこの方式を 2027-01-15 に止める。
+  使い方・設定は変わらない。キーの誤り・権限不足は今までどおり接続後のエラー応答で届き、同じ文言で知らせる。
+
 ### Fixed（Mac・Windows）
 - Soniox が 403（permission_denied）を返したとき、通知が「API キーが無効です」になっていたのを
   「Soniox のキーにリアルタイム文字起こしの権限がありません（Soniox のコンソールでキーの権限を確認してください）」に直した。
@@ -16,6 +21,9 @@ voicekeyの変更履歴を記録するファイルです。
   （2026-12-10 に 1 か月前の v2.3.0 が起動した）。
 
 ### Technical Details
+- **SonioxLiveTranscriber.swift**: `request(endpoint:apiKey:)` を足し、`configJSON` から `apiKey` を外した。**SonioxCaptionStream.swift** も同じ要求を使う。
+  **streaming_transcriber.py**: `SonioxStreamer._open` がヘッダーを渡し、`_opening_frames` から `api_key` を外した。
+  `SonioxSessionLocalServerTests` のローカルサーバーが接続要求のヘッダーを控え、キーがヘッダーで届き設定に入らないことを確かめる。
 - **Transcriber.swift**（`sonioxFailureMessage`）・**SonioxCaptionStream.swift**（`giveUpReason`）・**streaming_transcriber.py**（`_soniox_reason`）: 401 と 403 を分けた。
 - main に入っていなかった 2 コミットを取り込んだ（CLAUDE.md の固定の報告テンプレートの削除・サイトの英語ページ用 OG 画像のマスターと生成スクリプト）。
 
