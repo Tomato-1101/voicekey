@@ -744,8 +744,12 @@ class SonioxStreamer(StreamingTranscriber):
 
 def _soniox_reason(code) -> str:
     """Soniox のエラー番号を、通知に出す短い理由に直す。"""
-    if code in (401, 403):
+    if code == 401:
         return "Soniox の API キーが無効です（設定 › API キー を確認してください）"
+    if code == 403:
+        # 403 はキー自体は正しく、リアルタイム文字起こしの権限が付いていないときに返る。
+        # 「無効」と出すと入れ直しても直らず原因が分からないので分けて出す
+        return "Soniox のキーにリアルタイム文字起こしの権限がありません（Soniox のコンソールでキーの権限を確認してください）"
     if code == 402:
         return "Soniox の残高・利用上限が尽きています"
     if code == 429:

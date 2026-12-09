@@ -63,7 +63,9 @@ struct SonioxReconnectPolicy {
     static func giveUpReason(errorCode: Int) -> String {
         switch errorCode {
         case 402: return "Soniox の残高不足"
-        case 401, 403: return "Soniox のキーが無効"
+        case 401: return "Soniox のキーが無効"
+        // 403 はキーは正しいが権限（リアルタイム文字起こし）が付いていない。入れ直しでは直らないので分けて出す
+        case 403: return "Soniox のキーに権限がない"
         default: return "Soniox がエラーを返しました（\(errorCode)）"
         }
     }

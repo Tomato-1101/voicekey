@@ -353,7 +353,7 @@ final class CaptionReviewFixTests: XCTestCase {
     func testSonioxGiveUpWording() {
         XCTAssertEqual(SonioxReconnectPolicy.giveUpReason(errorCode: 402), "Soniox の残高不足")
         XCTAssertEqual(SonioxReconnectPolicy.giveUpReason(errorCode: 401), "Soniox のキーが無効")
-        XCTAssertEqual(SonioxReconnectPolicy.giveUpReason(errorCode: 403), "Soniox のキーが無効")
+        XCTAssertEqual(SonioxReconnectPolicy.giveUpReason(errorCode: 403), "Soniox のキーに権限がない")
         XCTAssertEqual(SonioxReconnectPolicy.giveUpReason(errorCode: 503), "Soniox がエラーを返しました（503）")
         XCTAssertEqual(SonioxCaptionLinkState.fallbackMenuText(reason: "Soniox の残高不足"),
                        "Soniox → Apple（Soniox の残高不足）")

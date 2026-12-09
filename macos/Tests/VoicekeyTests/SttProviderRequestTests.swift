@@ -169,7 +169,10 @@ final class SttProviderRequestTests: XCTestCase {
         let invalid = Transcriber.sonioxFailureMessage(.error(code: "401", type: "unauthenticated"))
         XCTAssertTrue(invalid.contains("API キーが無効"), invalid)
         XCTAssertTrue(invalid.contains("設定 › API キー"), invalid)
-        XCTAssertEqual(Transcriber.sonioxFailureMessage(.error(code: "403", type: nil)), invalid)
+        // 403 はキーは正しいが権限が無い場合。「無効」と案内すると入れ直しても直らない（2026-12-10 の実例）
+        let denied = Transcriber.sonioxFailureMessage(.error(code: "403", type: "permission_denied"))
+        XCTAssertTrue(denied.contains("権限がありません"), denied)
+        XCTAssertFalse(denied.contains("無効"), denied)
         XCTAssertTrue(Transcriber.sonioxFailureMessage(.error(code: "402", type: nil)).contains("残高"))
         XCTAssertTrue(Transcriber.sonioxFailureMessage(.error(code: "429", type: nil)).contains("上限"))
         let network = "Soniox に接続できませんでした（ネットワークを確認してください）"

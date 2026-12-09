@@ -71,7 +71,8 @@ Mac（`macos/` Swift）と Windows（`src/` Python）の両方を同じ作業で
 **Mac 版（`macos/`、Swift製メニューバーアプリ）** がある。Mac 版を触るときは以下を厳守:
 
 - `macos/Sources/` を変更したら、**報告前に必ずワンセットで実行する**（ユーザーのビルド忘れ防止・2026-06-10 指示）:
-  1. `cd macos && ./scripts/build_app.sh`
+  1. `cd macos && ./scripts/build_app.sh`（作業用の写し〔git worktree〕で実行すると、本体フォルダの `macos/dist/voicekey.app` にも
+     同じアプリを置く。Spotlight・Dock から起動されるのは本体フォルダの写しだけなので、ここを古いままにしない）
   2. `pgrep -x voicekey` で旧プロセスを kill
   3. `open macos/dist/voicekey.app` で再起動
   4. ログ / スクリーンショットで動作確認

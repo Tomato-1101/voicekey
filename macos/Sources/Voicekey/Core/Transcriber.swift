@@ -390,8 +390,12 @@ final class Transcriber: @unchecked Sendable {
     static func sonioxFailureMessage(_ failure: LiveFailure) -> String {
         if case .error(let code?, _) = failure {
             switch code {
-            case "401", "403":
+            case "401":
                 return "Soniox の API キーが無効です（設定 › API キー を確認してください）"
+            case "403":
+                // 403 はキー自体は正しく、リアルタイム文字起こしの権限が付いていないときに返る
+                // （Soniox はキーごとに権限を持つ）。「無効」と出すと入れ直しても直らず原因が分からない
+                return "Soniox のキーにリアルタイム文字起こしの権限がありません（Soniox のコンソールでキーの権限を確認してください）"
             case "402":
                 return "Soniox の残高・利用上限が尽きています"
             case "429":

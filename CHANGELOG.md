@@ -2,6 +2,23 @@
 
 voicekeyの変更履歴を記録するファイルです。
 
+## [Unreleased] - 2026-12-10
+
+### Fixed（Mac・Windows）
+- Soniox が 403（permission_denied）を返したとき、通知が「API キーが無効です」になっていたのを
+  「Soniox のキーにリアルタイム文字起こしの権限がありません（Soniox のコンソールでキーの権限を確認してください）」に直した。
+  403 はキー自体は正しく、キーにリアルタイム文字起こしの権限が付いていないときに返る（Soniox はキーごとに権限を持つ）。
+  「無効」と出ると、入れ直しても直らず原因が分からなかった。ライブ字幕の理由表示も「Soniox のキーに権限がない」に分けた（Mac）。
+
+### Fixed（Mac・開発）
+- `build_app.sh` を作業用の写し（git worktree）で実行したとき、本体フォルダの `macos/dist/voicekey.app` にも同じアプリを置くようにした。
+  Spotlight・Dock から起動されるのは本体フォルダの写しだけなので、置かないとアプリを起動し直したときに古い版が立ち上がっていた
+  （2026-12-10 に 1 か月前の v2.3.0 が起動した）。
+
+### Technical Details
+- **Transcriber.swift**（`sonioxFailureMessage`）・**SonioxCaptionStream.swift**（`giveUpReason`）・**streaming_transcriber.py**（`_soniox_reason`）: 401 と 403 を分けた。
+- main に入っていなかった 2 コミットを取り込んだ（CLAUDE.md の固定の報告テンプレートの削除・サイトの英語ページ用 OG 画像のマスターと生成スクリプト）。
+
 ## [Unreleased] - 2026-12-08
 
 ### Changed（Mac・Windows）

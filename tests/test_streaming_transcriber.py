@@ -410,7 +410,7 @@ class TestSonioxHandle(_StreamTestCase):
     def test_error_reasons(self):
         cases = {
             401: "API キーが無効",
-            403: "API キーが無効",
+            403: "権限がありません",
             402: "残高・利用上限",
             429: "上限に達しました",
             503: "接続できませんでした",

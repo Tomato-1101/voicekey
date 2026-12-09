@@ -83,5 +83,19 @@ else
     codesign --force --sign - --identifier com.voicekey.app "$APP"
 fi
 
+# 作業用の写し（git worktree）で作ったときは、本体フォルダの dist にも同じアプリを置く。
+# Spotlight・Dock から起動されるのは本体フォルダの写しだけ（.claude/worktrees の中は検索に出ない）なので、
+# 置かないと、本人がアプリを起動し直したときに本体フォルダに残った古い版が立ち上がる
+# （2026-12-10 に 1 か月前の v2.3.0 が起動した）。
+COMMON_GIT_DIR="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+MAIN_MACOS="${COMMON_GIT_DIR%/.git}/macos"
+if [[ "$COMMON_GIT_DIR" == */.git && -d "$MAIN_MACOS" && "$MAIN_MACOS" != "$(pwd -P)" ]]; then
+    MAIN_APP="$MAIN_MACOS/dist/voicekey.app"
+    echo "==> 本体フォルダにも配置: $MAIN_APP"
+    mkdir -p "$MAIN_MACOS/dist"
+    rm -rf "$MAIN_APP"
+    ditto "$APP" "$MAIN_APP"
+fi
+
 echo "==> 完了: $APP"
 echo "    open $APP で起動できます"

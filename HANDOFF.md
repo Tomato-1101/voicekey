@@ -10,6 +10,16 @@
 - 両 OS に存在する変更は Mac / Windows 同時実装。README・OVERVIEW・CHANGELOG はコードと同じコミットで更新。
 - 文字起こしエンジン（スロットの backend）の切替は本人の判断。Claude は変えない（10-01 時点は右⌥・右⌘とも apple_local）。
 
+## Soniox のキーと接続方式（12-10 更新）
+- 目的: Soniox が 12-09 から 403 で使えない件の後始末。
+- 現状: 原因は中央 Keychain の `SONIOX_API_KEY`（12-03 発行）に「Speech-to-text, real-time」の権限が無いこと
+  （モデル一覧と async は 200、リアルタイムの WebSocket だけ 403 `permission_denied`）。アプリ側は通知の文言を直しただけ。
+  キーの権限は本人が Soniox のコンソールで直す（未）。
+- 次にやること: Soniox は WebSocket の開始メッセージに `api_key` を入れる方式を **2027-01-15 に止める**
+  （公式: docs/authentication/migrate-websocket-authentication）。voicekey は 3 か所ともこの古い方式
+  （`SonioxLiveTranscriber.swift`・`Caption/Soniox/SonioxCaptionStream.swift`・`src/core/streaming_transcriber.py`）。
+  期限までに `Authorization: Bearer` ヘッダーで送る方式へ移す（実接続の確認に、権限のあるキーが要る）。
+
 ## 押下→録音開始の短縮（Neon 実装・12-08 更新）
 - 目的: 本人が「Neon に最適化させる」を試したい。対象はキー押下→録音開始。実装は Gemini 4 Neon、Claude は見張り（本人指示）。
 - 現状: 57dec0a・45a0353 で main に push、`.claude/worktrees/neon-latency/macos/dist` を組み立てて起動中（それまで動いていた voice-input-screenshot-f10edc の dist から入れ替え）。検証モードの中央値 83ms → 80ms。テスト 765 件通過。未リリース（CHANGELOG の Unreleased 2026-12-08）。
