@@ -2,7 +2,9 @@
 
 voicekeyの変更履歴を記録するファイルです。
 
-## [Unreleased] - 2026-12-10
+## [2.8.1] - 2026-12-11
+
+（2026-12-08〜12-10 の変更をまとめてリリース。ここから下は 12-10 の変更分）
 
 ### Changed（Mac・Windows）
 - Soniox へのキーの送り方を、接続するときの `Authorization: Bearer` ヘッダーに変えた（音声入力・ライブ字幕・Windows の音声入力の 3 か所）。
@@ -27,7 +29,7 @@ voicekeyの変更履歴を記録するファイルです。
 - **Transcriber.swift**（`sonioxFailureMessage`）・**SonioxCaptionStream.swift**（`giveUpReason`）・**streaming_transcriber.py**（`_soniox_reason`）: 401 と 403 を分けた。
 - main に入っていなかった 2 コミットを取り込んだ（CLAUDE.md の固定の報告テンプレートの削除・サイトの英語ページ用 OG 画像のマスターと生成スクリプト）。
 
-## [Unreleased] - 2026-12-08
+**ここから下は 2026-12-08 の変更分（2.8.1 に含む）**
 
 ### Changed（Mac・Windows）
 - メニュー（Mac はメニューバー、Windows はトレイ）と「ライブ字幕」「Meet 議事録ボット」のサブメニューの日本語を、
