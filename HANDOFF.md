@@ -10,11 +10,6 @@
 - 両 OS に存在する変更は Mac / Windows 同時実装。README・OVERVIEW・CHANGELOG はコードと同じコミットで更新。
 - 文字起こしエンジン（スロットの backend）の切替は本人の判断。Claude は変えない（10-01 時点は右⌥・右⌘とも apple_local）。
 
-## Soniox の新しい接続方式のリリース（12-10 更新）
-- 目的: Soniox は設定メッセージの `api_key` を 2027-01-15 に止める。配布済みの版（v2.8.0 まで）は古い方式なので、その日から Soniox が使えなくなる。
-- 現状: 新方式（接続時の `Authorization: Bearer` ヘッダー）は 63e3f01 で main に入り、作者の Mac では動いている。未リリース（CHANGELOG の Unreleased 2026-12-10）。
-- 次にやること: 2027-01-15 より前に、この修正を含む版を Mac・Windows 同時にリリースする（本人の GO 待ち）。
-
 ## 押下→録音開始の短縮（Neon 実装・12-08 更新）
 - 目的: 本人が「Neon に最適化させる」を試したい。対象はキー押下→録音開始。実装は Gemini 4 Neon、Claude は見張り（本人指示）。
 - 現状: 57dec0a・45a0353 で main に push、`.claude/worktrees/neon-latency/macos/dist` を組み立てて起動中（それまで動いていた voice-input-screenshot-f10edc の dist から入れ替え）。検証モードの中央値 83ms → 80ms。テスト 765 件通過。未リリース（CHANGELOG の Unreleased 2026-12-08）。

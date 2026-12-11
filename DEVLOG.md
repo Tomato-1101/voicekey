@@ -19,6 +19,19 @@
 
 ## 記録
 
+### 2026-12-11 2.8.1 のリリース（Soniox の新しい接続方式を配布版へ）
+- 何を: 12-08〜12-10 の変更（Soniox のキーを接続時のヘッダーで送る・403 の案内文・メニューと設定画面の日本語・録音開始の短縮）を 2.8.1 として Mac・Windows 同時に公開した。
+- 何に困っていたか: 配布済みの 2.8.0 は Soniox の古い接続方式のままで、2027-01-15 から Soniox が使えなくなる。
+- どう作ったか:
+  1. 版番号を semver で決めた（新機能が無いので 2.8.1）。CHANGELOG の 2 つの Unreleased を 2.8.1 にまとめ、README と `constants.py` を上げた。
+  2. `build_release.sh --version 2.8.1` で zip と appcast を作り、公開の前に zip を展開して版番号（build 33）・署名・appcast の中身を確かめた。
+  3. Release v2.8.1 を公開 → homebrew-tap を更新 → `windows-build.yml` で exe をビルド → Mac で `.sig` を作って添付。
+  4. 公開された `.sig` を落とし直し、アプリが使う検証関数（`verify_ed25519`）と公開鍵で exe と突き合わせた。
+  5. リリース用のビルドで本体フォルダのアプリが入れ替わるので、`build_app.sh` で常用版を作り直して起動し直した。
+- AI の使い方: 全部 Claude 本体。本人が決めたのは「リリースする」。版番号と範囲は Claude が決めた。他社モデルへの相談はなし（配布の手順は既存のスクリプトどおりで、新しい判断が無いため）。
+- 効果: Latest が v2.8.1（4 点: zip・appcast・exe・.sig）。Python 1030 件通過（Swift 766 件は 12-10 に同じコードで通過）。公開 zip の sha256 が cask と一致。
+- コミット: 287543a（版上げ）。homebrew-tap は 164aaa1。
+
 ### 2026-12-10 Soniox のキーの権限の直しと、接続時にキーを送る方式への移行
 - 何を: (1) Soniox のコンソールで、中央 Keychain に入っているキーに「Speech-to-text, real-time」の権限を足した。(2) Soniox へのキーの送り方を、設定メッセージの `api_key` から接続時の `Authorization: Bearer` ヘッダーへ変えた（`SonioxLiveTranscriber.swift`・`Caption/Soniox/SonioxCaptionStream.swift`・`src/core/streaming_transcriber.py`）。(3) 取り込み済みの作業フォルダ 4 つ・ブランチ 19 本・古いアプリの写しを消した。
 - 何に困っていたか: 12-09 から Soniox が 403 で使えなかった。また Soniox は設定メッセージでキーを送る方式を 2027-01-15 に止めるので、そのままだと期限の日に音声入力が止まる。
