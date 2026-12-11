@@ -36,7 +36,7 @@ Mac はメニューバー常駐、Windows はタスクトレイ常駐。文字�
 |---|---|
 | 文字起こしの選択肢 | **Mac**: Soniox（ライブ・stt-rt-v5）/ OpenAI ライブ / OpenAI（gpt-transcribe）/ Microsoft MAI（MAI-Transcribe-2）/ ElevenLabs（scribe_v2・v1）/ Groq を**実名表示**＋ **ローカル（Apple）オンデバイス**（macOS 26+・キー不要）。新規インストールの既定は macOS 26+ なら両録音キーともローカル（Apple）、それ以前は録音キー 1 = Soniox / 2 = Groq。Deepgram は選択肢から外し、保存済みの Deepgram は Soniox へ自動移行。**Windows** もローカル（Apple）以外は同じ 6 種（`core/engines.py`）。既定は録音キー 1 = Soniox / 2 = Groq。保存済みの Deepgram は Soniox へ自動移行 |
 | モデル選択 | あり（フルコントロール）。**Mac** はエンジンとモデルを 1 つのポップアップで選ぶ（提供元の見出しの下にモデル。録音キー・字幕翻訳・翻訳して入力で共通の作り） |
-| テキスト整形（Groq） | トグルあり（録音キーごと）。指示（プロンプト）は両 OS とも録音キー共通の 1 本（設定「プロンプト」ページで書き換え可。既定の文は Mac `TextFormatter.defaultPrompt` と Win `DEFAULT_FORMAT_PROMPT` で一字一句同じ。整え方 4 種は 2026-11-29 に廃止）。既定はエンジン別（録音後に送るエンジン=ON / 録音しながら送るエンジン・ローカル=OFF）。貼り付け先が AI（Claude・ChatGPT・ターミナル等）なら録音開始時の前面アプリで判定して整形を省く（Mac・Windows 共通・既定 ON・一覧は Mac `Core/AIDestination.swift`）。Windows は画面でモデル/プロンプトを選ばず、整形モデルは `llm_catalog.RECOMMENDED_MODEL` |
+| テキスト整形（Groq） | トグルあり（録音キーごと）。指示（プロンプト）は両 OS とも録音キー共通の 1 本（設定「プロンプト」ページで書き換え可。既定の文は Mac `TextFormatter.defaultPrompt` と Win `DEFAULT_FORMAT_PROMPT` で一字一句同じ（2026-12-11〜 あいさつの行・3 つ以上の項目は見出し＋箇条書き・見本つき）。整え方 4 種は 2026-11-29 に廃止）。既定はエンジン別（録音後に送るエンジン=ON / 録音しながら送るエンジン・ローカル=OFF）。貼り付け先が AI（Claude・ChatGPT・ターミナル等）なら録音開始時の前面アプリで判定して整形を省く（Mac・Windows 共通・既定 ON・一覧は Mac `Core/AIDestination.swift`）。Windows は画面でモデル/プロンプトを選ばず、整形モデルは `llm_catalog.RECOMMENDED_MODEL` |
 | API キー | 利用者が設定 › API キー で入力（アプリ専用 Keychain 項目）。読み順は **アプリ項目 → 環境変数 → 中央 Keychain（service = 変数名 / account = `shared`）**（`Keychain.resolve` の 1 か所）。**ログイン・課金・アクティベーションキーは無し**（サーバー往復ゼロ＝最速） |
 | personal 限定機能 | ライブ字幕 / ローカル（Apple）文字起こし / 翻訳して入力（いずれも Mac・macOS 26+） |
 

@@ -82,23 +82,33 @@ final class SettingsRedesignTests: XCTestCase {
                        Backend.appleLocal.label)
     }
 
-    // MARK: - 整形プロンプト（1 本化・2026-11-29）
+    // MARK: - 整形プロンプト（1 本化 2026-11-29・見出し付きの箇条書きへ作り直し 2026-12-11）
 
-    /// 既定の指示は新しい 1 本の文（ひな形 4 種は廃止）。言い直し・長い文を分ける・番号付きまで既定に含む
+    /// 既定の指示は 1 本の文（ひな形 4 種は廃止）。2026-12-11 に、あいさつの行・見出し付きの箇条書き・見本つきへ作り直した
     func testDefaultPromptIsSingleNewPrompt() {
-        XCTAssertTrue(TextFormatter.defaultPrompt.hasPrefix(
+        let prompt = TextFormatter.defaultPrompt
+        XCTAssertTrue(prompt.hasPrefix(
             "あなたは音声入力ソフトの整形エンジンです。<<< と >>> の間にある話し言葉の文字起こしを、"))
-        XCTAssertTrue(TextFormatter.defaultPrompt.contains("\n\n消すもの:\n- 言いよどみ"))
-        XCTAssertTrue(TextFormatter.defaultPrompt.contains("言い直したときは最後に言った形だけを残す"))
-        XCTAssertTrue(TextFormatter.defaultPrompt.contains("用件の切れ目で「。」を打って2〜3文に分ける"))
-        // 例の中の改行（番号付きの見本）が、字下げを取った素の改行で入っている
-        XCTAssertTrue(TextFormatter.defaultPrompt.contains("「やることが3つあります。\n1. Aを送ること\n2. Bを変えること\n3. Cを取ること」"))
-        XCTAssertTrue(TextFormatter.defaultPrompt.contains("文を分けても、丁寧さと言い方は話したまま"))
+        XCTAssertTrue(prompt.contains("\n\n消すもの:\n- 言いよどみ"))
+        XCTAssertTrue(prompt.contains("- 言い直し。最後に言った形だけを残す"))
+        XCTAssertTrue(prompt.contains("用件の切れ目で2〜3文に分ける"))
+        // 本人が求めた形: あいさつは単独の行、3 つ以上並べた項目は「短い見出し＋『- 』の箇条書き」
+        XCTAssertTrue(prompt.contains("あいさつを最初の行に単独で置き、空行をはさんで本文を始める"))
+        XCTAssertTrue(prompt.contains("同じ種類の項目を3つ以上並べて話した部分"))
+        XCTAssertTrue(prompt.contains("（「今日は何をやっていくかというと」→「今日のやること」"))
+        // 番号付きは数えながら話した時だけ（続けて話した指示を番号に割らない）
+        XCTAssertTrue(prompt.contains("数えながら話したときだけ、「1. 」の番号付きにする。それ以外に番号は付けない"))
+        // 言いよどみだけの入力に「（空欄）」のような作り文を返させない
+        XCTAssertTrue(prompt.contains("\n- 消すと何も残らないときは、原稿をそのまま返す\n"))
         // 日本語で書いた指示につられて、ほかの言語で話した文を日本語に訳さない（タイ語・ヒンディー語・ベトナム語で実際に訳された）
-        XCTAssertTrue(TextFormatter.defaultPrompt.contains(
+        XCTAssertTrue(prompt.contains(
             "\n- 話した言語のまま出力する。日本語以外（英語・韓国語・タイ語など）で話した文は、その言語のまま整える。日本語に訳さない\n"))
-        XCTAssertTrue(TextFormatter.defaultPrompt.hasSuffix("- 質問は質問のまま、依頼は依頼のまま残す"))
-        XCTAssertFalse(TextFormatter.defaultPrompt.contains("このプリセットで追加で許可される操作"))
+        // 見本は字下げを取った素の改行で入っている（箇条書きにする例と、しない例の両方）
+        XCTAssertTrue(prompt.contains("\n\n見本:\n<<<\nお疲れ様です、"))
+        XCTAssertTrue(prompt.contains("\n- 名刺\n- ノートパソコン\n- 充電器\n\n忘れないようにお願いします。\n\n<<<\n"))
+        XCTAssertTrue(prompt.contains("\n>>>\nThings to pack for the trip\n- My passport\n"))
+        XCTAssertTrue(prompt.hasSuffix("\n>>>\nこれって田中さんと佐藤さんにも送ったほうがいいんだっけ？"))
+        XCTAssertFalse(prompt.contains("このプリセットで追加で許可される操作"))
     }
 
     /// 空の指示は既定文、書き換えた指示はそのまま使う（共通フッターは後ろに付く）
