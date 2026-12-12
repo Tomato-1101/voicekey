@@ -29,8 +29,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from src.core.text_formatter import build_request_body  # noqa: E402
 
-# 毎分の入力上限（7000 トークン）に当たらない送信間隔（1 回 約 1000 トークン）
-INTERVAL_SEC = 9
+# 毎分の入力上限（7000 トークン）に当たらない送信間隔（1 回 約 1000 トークン）。
+# 指示文が長い案を試す時は環境変数 FORMAT_INTERVAL で延ばす
+INTERVAL_SEC = int(os.environ.get("FORMAT_INTERVAL", "9"))
 ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 
 
@@ -59,7 +60,9 @@ def main() -> int:
     if not key:
         print("GROQ_API_KEY が見つかりません")
         return 1
-    cases = json.loads((pathlib.Path(__file__).parent / "format_style_cases.json").read_text(encoding="utf-8"))
+    # 見本ファイルは環境変数 FORMAT_CASES で差し替えられる（試作中の見本を別の場所に置くため）
+    cases_path = os.environ.get("FORMAT_CASES") or str(pathlib.Path(__file__).parent / "format_style_cases.json")
+    cases = json.loads(pathlib.Path(cases_path).read_text(encoding="utf-8"))
     cases = [c for c in cases if not only or c["id"] in only]
     print(f"{len(cases)} 本を送ります（入力 約 {len(cases) * 1000} トークン・約 {len(cases) * INTERVAL_SEC} 秒）")
     with open(out_path, "w", encoding="utf-8") as out:

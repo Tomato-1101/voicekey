@@ -16,11 +16,19 @@ voicekeyの変更履歴を記録するファイルです。
 - 自分で書き換えた指示を使っている場合は変わらない（設定 › プロンプト の「既定に戻す」で新しい指示になる）。
 - 「貼り付け先が AI のときは整形しない」（既定オン）が効いている貼り付け先（Claude・ChatGPT・ターミナルなど）では、今までどおり整形しない。
 
+### Fixed（Mac・2026-12-12）
+- ChatGPT のデスクトップアプリ（Codex アプリも同じ）に貼り付けるとき、「貼り付け先が AI のときは整形しない」が効かず整形されていたのを直した。
+  いまの版のアプリは識別名が `com.openai.codex` で、一覧には古い `com.openai.chat` しか無かった（実機の `mdls` とログの `貼付先=` で確認）。
+
 ### Technical Details
 - **TextFormatter.swift**（`defaultPrompt`）・**text_formatter.py**（`DEFAULT_FORMAT_PROMPT`）・**tests/test_text_formatter.py**（`_SPEC_DEFAULT_PROMPT`）: 同じ文に差し替えた（1577 文字）。
   規則だけでは小型モデルが見出しを付けない・英語を日本語に訳す・雑談まで箇条書きにするので、末尾に見本を 4 つ（箇条書きにする 2・しない 2）入れた。
   **SettingsRedesignTests.swift**: 指示文の要点（あいさつ・見出し付きの箇条書き・番号付きの条件・他言語を訳さない・見本の改行）を確かめる形に直した。
 - **benchmark/format_style_bench.py**・**format_style_cases.json**（新規）: 指示文を見本 34 本（作り物）でアプリと同じ送り方で試す道具。合否は目で読む。
+- **AIDestination.swift**: AI アプリの一覧に `com.openai.codex` を足した（**AIDestinationTests.swift** にも追加）。Windows 版の実行ファイル名は確かめられないので足していない。
+- **benchmark/format_style_bench.py**: 見本ファイル（`FORMAT_CASES`）と送信間隔（`FORMAT_INTERVAL`）を環境変数で差し替えられるようにした。
+  **benchmark/format_work_cases.json**（新規・作り物 26 本）: 仕事の連絡・「あと」で続く文・言い直し・条件つきの項目・手順などの見本。
+  **benchmark/format_prompt_candidate.txt**（新規）: 整形の指示文の次の候補（製品にはまだ入れていない。経緯は HANDOFF）。
 - 入力トークンは 1 回あたり約 920 → 約 1040（qwen/qwen3.8-27b・短い発話）。Groq の無料枠（入力 毎分 7000・1 日 20 万トークン）では、
   続けて整形できるのが 1 分に約 7 回 → 約 6 回、1 日に約 215 回 → 約 190 回になる。
 

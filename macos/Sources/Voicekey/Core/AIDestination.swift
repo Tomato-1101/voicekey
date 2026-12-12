@@ -24,6 +24,7 @@ enum AIDestination {
         // --- AI チャットアプリ（文の意味さえ通じればよい相手） ---
         "com.anthropic.claudefordesktop",   // Claude デスクトップ
         "com.openai.chat",                  // ChatGPT デスクトップ
+        "com.openai.codex",                 // ChatGPT / Codex デスクトップ（2026-12 の版はこの ID。実機で確認）
         "ai.perplexity.mac",                // Perplexity（※ bundle ID は未確認。実機で違えば直す）
 
         // --- ターミナル類（Claude Code・Codex CLI など AI の CLI へ話しかける前提） ---

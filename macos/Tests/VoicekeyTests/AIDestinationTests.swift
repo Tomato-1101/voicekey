@@ -12,7 +12,7 @@ final class AIDestinationTests: XCTestCase {
 
     // AI チャット・ターミナル・Cursor は AI とみなす
     func testKnownAIAppsAreDetected() {
-        for id in ["com.anthropic.claudefordesktop", "com.openai.chat", "com.apple.Terminal",
+        for id in ["com.anthropic.claudefordesktop", "com.openai.chat", "com.openai.codex", "com.apple.Terminal",
                    "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.Warp-Stable",
                    "net.kovidgoyal.kitty", "com.github.wez.wezterm", "com.todesktop.230313mzl4w4u92"] {
             XCTAssertTrue(AIDestination.isAI(bundleID: id), "\(id) が AI と判定されない")
