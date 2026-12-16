@@ -100,6 +100,8 @@ final class SpeechRecognizer: @unchecked Sendable {
 
     /// 解析の優先度（nil なら OS の既定。音声入力側は nil のまま＝挙動を変えない）
     private let analyzerPriority: TaskPriority?
+    /// 精度より速さを優先するか（字幕は true。音声入力は精度を優先して false を渡す）
+    private let prefersFastResults: Bool
 
     /// 確定の前倒し（`finalizeNow()`）用に解析器を守るロック
     ///
@@ -111,12 +113,21 @@ final class SpeechRecognizer: @unchecked Sendable {
     /// - Parameters:
     ///   - locale: 認識対象の言語（既定 en-US）
     ///   - analyzerPriority: 解析の優先度。字幕は `.userInitiated` を渡して確定を急がせる
-    init(locale: Locale = Locale(identifier: "en-US"), analyzerPriority: TaskPriority? = nil) {
+    ///   - prefersFastResults: 字幕は途中経過の遅れを抑えるため、既定で速さを優先する
+    init(locale: Locale = Locale(identifier: "en-US"), analyzerPriority: TaskPriority? = nil,
+         prefersFastResults: Bool = true) {
         self.locale = locale
         self.analyzerPriority = analyzerPriority
+        self.prefersFastResults = prefersFastResults
         var continuation: AsyncStream<Segment>.Continuation!
         self.segments = AsyncStream<Segment> { continuation = $0 }
         self.segmentContinuation = continuation
+    }
+
+    /// 認識器へ渡す結果の出し方（純関数・テスト対象）。
+    /// 途中経過は常に出す。`.fastResults` を付けるかだけを呼び出し側が選ぶ。
+    static func reportingOptions(prefersFastResults: Bool) -> Set<SpeechTranscriber.ReportingOption> {
+        prefersFastResults ? [.volatileResults, .fastResults] : [.volatileResults]
     }
 
     /// 必要なら言語モデルアセットを取得し、解析を開始する
@@ -141,12 +152,14 @@ final class SpeechRecognizer: @unchecked Sendable {
         // ボラタイル結果（途中経過）を有効にして、字幕が発話中から出るようにする。
         //
         // `.fastResults` は精度より速さを優先して結果を早めに出す指定。
-        // これが無いと途中経過そのものが実測で **音声から約 3.0 秒遅れて**届き、
+        // 英語字幕ではこれが無いと途中経過そのものが実測で **音声から約 3.0 秒遅れて**届き、
         // 後段をいくら速くしても字幕は追いつかない（遅延の主因は認識側だった）。
+        // 日本語の音声入力では外しても途中経過の回数・遅れは変わらず、実録音 19 本で
+        // 基準との文字の違いが 33.4% → 32.1% に減ったため、音声入力では外す。
         let transcriber = SpeechTranscriber(
             locale: resolvedLocale,
             transcriptionOptions: [],
-            reportingOptions: [.volatileResults, .fastResults],
+            reportingOptions: Self.reportingOptions(prefersFastResults: prefersFastResults),
             attributeOptions: [.audioTimeRange]
         )
         self.transcriber = transcriber

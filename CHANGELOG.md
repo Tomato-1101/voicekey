@@ -12,6 +12,13 @@ voicekeyの変更履歴を記録するファイルです。
   - 同じ欄に「保存した録音のフォルダを開く」「保存した録音をすべて消す」のボタンがある。
   - Windows には入れていない（保存した音を確かめる相手のローカル認識〔Apple〕が Mac にしか無いため）。
 
+### Changed（Mac・2026-12-16）
+- Apple ローカルで音声入力するとき、認識の「速さ優先」の指定を外して精度を優先するようにした（ライブ字幕は今までどおり速さ優先）。
+  - 保存した実録音 19 本で、基準（Whisper large-v3-turbo）との文字の違いが 33.4% → 32.1%（良くなった 8 本・悪くなった 2 本・同じ 9 本）。
+    「入力」が「留学」になっていた回は正しく出る。文末に「。」が付くようになる。
+  - 途中の表示が出る回数・遅れは変わらない。キーを離してから確定までは 3 秒の録音で 37ms → 約 80ms、9 秒で 53ms → 約 160ms、24 秒で 55ms → 約 70ms。
+  - 同じ録音で音量を 10 倍・低音カット・雑音除去を試したが、どれも良くならなかった（32.1〜36.1%）ので入れていない。
+
 ### Changed（Mac・Windows・2026-12-16）
 - 文章の整形（既定の指示）を、仕事の連絡にそのまま使える文になるように作り直した。
   - 「あと」「それと」で始まる文の前に空行が入っていたのをやめた。本文は 1 つの段落に続け、改行するのは最初と最後のあいさつと箇条書きだけ。
@@ -38,6 +45,9 @@ voicekeyの変更履歴を記録するファイルです。
   いまの版のアプリは識別名が `com.openai.codex` で、一覧には古い `com.openai.chat` しか無かった（実機の `mdls` とログの `貼付先=` で確認）。
 
 ### Technical Details
+- **（12-16）SpeechRecognizer.swift / LocalSpeechTranscriber.swift**: `SpeechRecognizer.init` に `prefersFastResults`（既定 true＝字幕は無変更）を足し、
+  `reportingOptions(prefersFastResults:)`（純関数）で `.fastResults` の有無を決める。音声入力は `LocalSpeechTranscriber.prefersFastResults = false` を渡す。
+  テストは `SpeechReportingOptionsTests`（3 本）。
 - **（12-16）RecentRecordingStore.swift**（新規）: 32bit float・16kHz・1ch の WAV で保存する（小さい音を 16bit に丸めないため）。書き込み・掃除・全消去は専用の直列キュー（utility）で行い、
   録音停止のコールバックでは長さを見てキューへ渡すだけ（スイッチがオフなら何もしない）。一時ファイルに書いてから完成名へ移す。フォルダ 0700・ファイル 0600。
   ログに出すのはファイル名・秒数・RMS・ピーク・エンジン名だけ（認識した文は書かない）。

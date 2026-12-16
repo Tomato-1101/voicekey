@@ -22,6 +22,12 @@ private let log = Logger(subsystem: "com.voicekey.app", category: "localstt")
 @available(macOS 26.0, *)
 final class LocalSpeechTranscriber: LiveTranscribing, @unchecked Sendable {
 
+    /// 2026-12-16 の日本語の実録音 19 本では、.fastResults を外すと基準との文字の違いが
+    /// 33.4% → 32.1% に減った（改善 8 本・悪化 2 本・同じ 9 本）。途中経過の回数・遅れは変わらず、
+    /// キーを離してから確定までは 3 秒の録音で 37 → 約 80 ms、9 秒で 53 → 約 160 ms、
+    /// 24 秒で 55 → 約 70 ms になったが、音声入力では精度を優先する。
+    static let prefersFastResults = false
+
     /// 現在の全文（確定 + 途中経過）の更新通知。HUD のライブ字幕用
     var onInterim: ((String) -> Void)?
 
@@ -82,7 +88,7 @@ final class LocalSpeechTranscriber: LiveTranscribing, @unchecked Sendable {
         ActionLog.shared.write("localstt", "ローカル音声認識 開始 (locale=\(locale.identifier))")
         prepareTask = Task { [weak self] in
             guard let self else { return }
-            let recognizer = SpeechRecognizer(locale: self.locale)
+            let recognizer = SpeechRecognizer(locale: self.locale, prefersFastResults: Self.prefersFastResults)
             // 初回だけ走る言語モデルのダウンロードを無言の待ちにしない
             recognizer.onAssetProgress = { [weak self] message in self?.onAssetProgress?(message) }
             do {
