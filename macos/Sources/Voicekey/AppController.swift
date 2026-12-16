@@ -1071,6 +1071,8 @@ final class AppController: ObservableObject {
     /// プロバイダーが確実に保持される）。
     private struct RecordContext {
         let transcriber: Transcriber?
+        /// 録音中の設定変更で保存の可否やファイル名が変わらないよう、保存する回だけ実際のエンジンを控える
+        let recordingSaveBackend: Backend?
         let vadEnabled: Bool
         let splitEnabled: Bool
         let autoEnterDelayMs: Int
@@ -1437,6 +1439,7 @@ final class AppController: ObservableObject {
         // 設定 hot-reload やスロット変更が録音中〜処理開始に挟まっても開始時の設定で完遂する
         recordContext = RecordContext(
             transcriber: activeTranscriber,
+            recordingSaveBackend: config.saveRecentRecordings ? (activeTranscriber?.backend ?? slot.backend) : nil,
             vadEnabled: config.vadEnabled,
             splitEnabled: config.splitParallelEnabled,
             autoEnterDelayMs: config.autoEnterDelayMs,
@@ -2024,6 +2027,10 @@ final class AppController: ObservableObject {
                 self?.processAudio(kept, context: context, generation: generation,
                                    autoEnter: useAutoEnter, streamer: activeStreamer,
                                    quietIfNoSpeech: quietIfNoSpeech)
+            }
+            // 認識の開始を待たせないよう、メインへの引き渡し後に末尾を切る前の配列をそのまま渡す
+            if let backend = context?.recordingSaveBackend {
+                RecentRecordingStore.shared.save(samples, backend: backend)
             }
         }
     }

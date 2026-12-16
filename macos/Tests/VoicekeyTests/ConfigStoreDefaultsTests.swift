@@ -33,6 +33,7 @@ final class ConfigStoreDefaultsTests: XCTestCase {
         XCTAssertTrue(store.dockIconAlwaysVisible)
         XCTAssertTrue(store.sideNotchEnabled)
         XCTAssertTrue(store.historyEnabled)
+        XCTAssertFalse(store.saveRecentRecordings)
         XCTAssertFalse(store.historySyncEnabled)
         XCTAssertEqual(store.historySyncURL, "")
     }
@@ -125,6 +126,7 @@ final class ConfigStoreDefaultsTests: XCTestCase {
             store.dockIconAlwaysVisible = true
             store.sideNotchEnabled = false
             store.historyEnabled = false
+            store.saveRecentRecordings = true
             store.historySyncEnabled = true
             store.historySyncURL = "https://sync.example.com"
             store.repasteKey = ["f5"]
@@ -137,6 +139,7 @@ final class ConfigStoreDefaultsTests: XCTestCase {
         XCTAssertTrue(reloaded.dockIconAlwaysVisible)
         XCTAssertFalse(reloaded.sideNotchEnabled)
         XCTAssertFalse(reloaded.historyEnabled)
+        XCTAssertTrue(reloaded.saveRecentRecordings)
         XCTAssertTrue(reloaded.historySyncEnabled)
         XCTAssertEqual(reloaded.historySyncURL, "https://sync.example.com")
         XCTAssertEqual(reloaded.repasteKey, ["f5"])

@@ -556,6 +556,7 @@ private struct InputBasicsTab: View {
     @State private var isDetectingMic = false
     /// マイク自動検出の進捗・結果表示（nil なら非表示）
     @State private var micDetectStatus: String?
+    @State private var recordingMessage: String?
 
     // 説明文は別の行に置かず、項目名の下に小さく添える（行が倍に増えて目的の項目を探しにくかったため）。
     // 並びは「何を話すか（言語）→ どこで拾うか（マイク）→ どう押すか（キー）」。
@@ -612,6 +613,40 @@ private struct InputBasicsTab: View {
                     }
                 }
                 .onAppear { inputDevices = AudioDevices.inputDevices() }
+            }
+
+            Section("認識の調査") {
+                Toggle(isOn: $config.saveRecentRecordings) {
+                    SettingRowLabel(
+                        title: "直近の録音をこの Mac に保存する",
+                        detail: "認識がおかしかった回の音を後で調べるための機能です。新しい順に 30 本・7 日分までをこの Mac の中にだけ保存し、どこにも送りません。調べ終わったらオフに戻してください。"
+                    )
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Button("保存した録音のフォルダを開く") {
+                            recordingMessage = nil
+                            RecentRecordingStore.shared.prepareDirectory { folder in
+                                guard let folder, NSWorkspace.shared.open(folder) else {
+                                    recordingMessage = "フォルダを開けませんでした"
+                                    return
+                                }
+                            }
+                        }
+                        Button("保存した録音をすべて消す", role: .destructive) {
+                            recordingMessage = nil
+                            RecentRecordingStore.shared.deleteAll { success in
+                                recordingMessage = success ? "消しました" : "消せませんでした"
+                            }
+                        }
+                    }
+                    // 結果を表示しても下のキー設定が動かないよう、空のときも 1 行分を確保する
+                    Text(recordingMessage ?? " ")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
 
             Section {

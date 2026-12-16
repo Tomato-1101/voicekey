@@ -292,6 +292,8 @@ final class ConfigStore: ObservableObject {
     /// 貼り付け先が AI（Claude・ChatGPT・ターミナル等）のときは整形を省くか（既定 ON。判定は `AIDestination`）。
     /// AI は言いよどみ入りでも理解できるので、Groq の往復を省いて速く・安く入力する（2026-10-19 Tomato 指示）
     @Published var skipFormatForAI: Bool
+    /// 調査を明示的に有効にしたときだけ、認識前の生音をこの Mac に残す
+    @Published var saveRecentRecordings: Bool
     /// ハンズフリー切替キー（このキー＋スロットキーでトグル録音。空＝無効）
     @Published var handsfreeKey: [String]
     /// 長文を無音区間で分割し API へ並列送信する（既定オン。Deepgram ストリーミングは対象外）
@@ -451,6 +453,7 @@ final class ConfigStore: ObservableObject {
         static let recognitionHintsEnabled = "recognitionHintsEnabled"
         static let numeralConvertCounter = "numeralConvertCounter"
         static let skipFormatForAI = "skipFormatForAI"
+        static let saveRecentRecordings = "saveRecentRecordings"
         static let numeralProtectWords = "numeralProtectWords"
         static let symbolRemovalEnabled = "symbolRemovalEnabled"
         static let symbolKeepGroups = "symbolKeepGroups"
@@ -557,6 +560,7 @@ final class ConfigStore: ObservableObject {
         symbolKeepGroups = defaults.stringArray(forKey: Keys.symbolKeepGroups) ?? SymbolFilter.defaultKeepGroups
         // 貼り付け先が AI のときは整形しない: 未保存なら ON（速さ優先。設定のプロンプトページで切れる）
         skipFormatForAI = defaults.object(forKey: Keys.skipFormatForAI) as? Bool ?? true
+        saveRecentRecordings = defaults.object(forKey: Keys.saveRecentRecordings) as? Bool ?? false
         numeralProtectWords = defaults.object(forKey: Keys.numeralProtectWords) == nil
             ? Self.defaultNumeralProtectWords
             : ((defaults.array(forKey: Keys.numeralProtectWords) as? [String]) ?? [])
@@ -625,6 +629,7 @@ final class ConfigStore: ObservableObject {
         $symbolRemovalEnabled.dropFirst().sink { [weak self] in self?.defaults.set($0, forKey: Keys.symbolRemovalEnabled) }.store(in: &cancellables)
         $symbolKeepGroups.dropFirst().sink { [weak self] in self?.defaults.set($0, forKey: Keys.symbolKeepGroups) }.store(in: &cancellables)
         $skipFormatForAI.dropFirst().sink { [weak self] in self?.defaults.set($0, forKey: Keys.skipFormatForAI) }.store(in: &cancellables)
+        $saveRecentRecordings.dropFirst().sink { [weak self] in self?.defaults.set($0, forKey: Keys.saveRecentRecordings) }.store(in: &cancellables)
         $numeralProtectWords.dropFirst().sink { [weak self] in self?.defaults.set($0, forKey: Keys.numeralProtectWords) }.store(in: &cancellables)
         // ライブ字幕は CaptionSettings 経由で書く（キーの正本を 1 か所に保つため）
         $captionAutoStart.dropFirst().sink { CaptionSettings.startsOnLaunch = $0 }.store(in: &cancellables)

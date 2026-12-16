@@ -4,6 +4,14 @@ voicekeyの変更履歴を記録するファイルです。
 
 ## [Unreleased] - 2026-12-11
 
+### Added（Mac・2026-12-16）
+- 設定「言語・マイク・キー」に「認識の調査」を足した。「直近の録音をこの Mac に保存する」（既定オフ）をオンにしている間だけ、
+  録音した音（加工前）を `~/Library/Application Support/voicekey/recent-recordings/` に wav で残す。
+  認識がおかしかった回の音を後で聞き直して、原因（声の小ささ・雑音・マイク）を調べるための機能。
+  - 新しい順に 30 本・7 日分まで。空き容量が 1GB 未満のとき・0.3 秒未満の録音は保存しない。どこにも送らない。
+  - 同じ欄に「保存した録音のフォルダを開く」「保存した録音をすべて消す」のボタンがある。
+  - Windows には入れていない（保存した音を確かめる相手のローカル認識〔Apple〕が Mac にしか無いため）。
+
 ### Changed（Mac・Windows・2026-12-16）
 - 文章の整形（既定の指示）を、仕事の連絡にそのまま使える文になるように作り直した。
   - 「あと」「それと」で始まる文の前に空行が入っていたのをやめた。本文は 1 つの段落に続け、改行するのは最初と最後のあいさつと箇条書きだけ。
@@ -30,6 +38,13 @@ voicekeyの変更履歴を記録するファイルです。
   いまの版のアプリは識別名が `com.openai.codex` で、一覧には古い `com.openai.chat` しか無かった（実機の `mdls` とログの `貼付先=` で確認）。
 
 ### Technical Details
+- **（12-16）RecentRecordingStore.swift**（新規）: 32bit float・16kHz・1ch の WAV で保存する（小さい音を 16bit に丸めないため）。書き込み・掃除・全消去は専用の直列キュー（utility）で行い、
+  録音停止のコールバックでは長さを見てキューへ渡すだけ（スイッチがオフなら何もしない）。一時ファイルに書いてから完成名へ移す。フォルダ 0700・ファイル 0600。
+  ログに出すのはファイル名・秒数・RMS・ピーク・エンジン名だけ（認識した文は書かない）。
+  **AppController.swift**: 録音開始時に保存するか（とエンジン名）を `RecordContext` に控え、`stopWithStats` で受け取った生の音（末尾カット・正規化の前）を渡す。
+  **AppConfig.swift**: `saveRecentRecordings`（既定 false）。**SettingsView.swift**: 「認識の調査」の Section。
+  **RecentRecordingStoreTests.swift**（新規・8 本）・**ConfigStoreDefaultsTests.swift**。
+  **benchmark/quiet_voice_compare.sh**（新規）: 保存した録音を、そのままと 10 倍でローカル認識（無料）に通して結果を並べる（`SONIOX=1` で Soniox も。課金）。
 - **（12-16）TextFormatter.swift**・**text_formatter.py**・**tests/test_text_formatter.py**: 既定の指示を同じ文（2594 文字・見本 4 つ）に差し替えた。
   1 回の送信は約 1650 トークン（今までは約 1000）。作り物の見本 26 本（`benchmark/format_work_cases.json`）を qwen3.8-27b で通して、内容の抜け・「あと」の改行が無いことを目で確かめた。
   日報の形で項目が縮む（「メールの返信」→「メール」）のは、見本の箇条書きの項目「参加者への案内」に引っ張られていたため。見本の項目を変え、「助詞も含めて話した言葉のまま」を足して直した。
