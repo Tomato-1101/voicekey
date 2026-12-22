@@ -110,6 +110,8 @@ class ClipboardSync:
         # どのサーバーの番号・送信待ちか
         self._server = ""
         self._cursor = 0
+        # 中身を見た一番新しい番号。消去したら、ここまでは受信済みにする（取り直すと、消した物が戻ってくる）
+        self._seen = 0
         self._outbox: List[dict] = []
         # 本体がまだ取れていない画像の行。受信位置は先へ進め、ここだけ後で取り直す（後ろの文字を待たせない）
         self._waiting: List[dict] = []
@@ -128,9 +130,6 @@ class ClipboardSync:
         self._epoch = 0
         # 送り先が変わる・履歴が消去されるたびに進める。それより前のコピーや受信を、後から入れないため
         self._session = 0
-        # 中身を見た一番新しい番号。消去したら、ここまでは受信済みにする（取り直すと、消した物が戻ってくる）
-        self._seen = 0
-
     # ---- 入口（呼び出し元を待たせない） ----
 
     @property
@@ -379,7 +378,9 @@ class ClipboardSync:
             with self._lock:
                 if url != self._server:
                     raise _Superseded
-                self._seen = max(self._seen, cursor)
+                if cursor > self._seen:
+                    self._seen = cursor
+                    self._dirty = True
                 if self._cleared_since(generation):
                     self._cursor = max(self._cursor, cursor)
                     self._dirty = True
@@ -514,11 +515,12 @@ class ClipboardSync:
                 data = json.loads(self._path.read_text(encoding="utf-8"))
                 self._server = str(data.get("server") or "")
                 self._cursor = int(data.get("cursor") or 0)
+                self._seen = int(data.get("seen") or 0)
                 self._outbox = [e for e in data.get("outbox") or [] if isinstance(e, dict) and e.get("id")]
                 self._waiting = [w for w in data.get("waiting") or [] if isinstance(w, dict) and w.get("id")]
         except Exception as e:
             logger.warning(f"クリップボード同期: 状態の読み込みに失敗（最初から始めます）: {type(e).__name__}")
-            self._cursor, self._outbox, self._waiting = 0, [], []
+            self._cursor, self._seen, self._outbox, self._waiting = 0, 0, [], []
 
     def save(self) -> bool:
         """変更があれば、送信待ちと受信位置をファイルへ書く（同期スレッド・消去・終了時だけ）。
@@ -535,6 +537,7 @@ class ClipboardSync:
                 snapshot = {
                     "server": self._server,
                     "cursor": self._cursor,
+                    "seen": self._seen,
                     "outbox": list(self._outbox),
                     "waiting": list(self._waiting),
                 }

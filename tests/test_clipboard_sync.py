@@ -441,6 +441,27 @@ class SyncTests(_Base):
         self.sync.run(TOKEN, URL)
         self.assertEqual(self.store.items(), [])
 
+    def test_clear_after_restart_covers_page_interrupted_by_quit(self):
+        self.worker.push_from_mac("0a0b0c0d-0000-4000-8000-000000000001", text="消した文")
+        self.worker.push_from_mac("0a0b0c0d-0000-4000-8000-000000000002", png=_png())
+        original = self.sync._receive
+
+        def quit_at_image(wire, *args):
+            if wire["kind"] == "image":
+                self.sync.stop()  # 画像の本体を取っている間に終了した
+            return original(wire, *args)
+
+        with mock.patch.object(self.sync, "_receive", side_effect=quit_at_image):
+            self.sync.run(TOKEN, URL)
+        self.store.flush()
+        store = self._store()
+        self.assertEqual(len(store.items()), 2)
+        again = self._sync(store)
+        store.start(_FakeClipboard())
+        store.clear()
+        again.run(TOKEN, URL)
+        self.assertEqual(store.items(), [])
+
     def test_image_received_in_the_middle_of_clear_does_not_come_back(self):
         item = "0a0b0c0d-0000-4000-8000-000000000001"
         self.worker.push_from_mac(item, png=_png())

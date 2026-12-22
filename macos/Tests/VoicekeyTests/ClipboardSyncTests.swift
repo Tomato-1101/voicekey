@@ -551,6 +551,25 @@ final class ClipboardSyncTests: XCTestCase {
         XCTAssertFalse(try String(contentsOf: state, encoding: .utf8).contains("消したい文"))
     }
 
+    /// 前の版が書いた状態ファイル（seen が無い）も、送信待ちごと読める
+    func testReadsStateWithoutSeen() throws {
+        let store = makeStore()
+        let sync = makeSync(store)
+        settle(store, sync)
+        worker.failing = ["POST /clipboard": 500]
+        copy(text: "未送信", to: store)
+        settle(store, sync)
+        sync.shutdown()
+        let url = dir.appendingPathComponent("clipboard-sync.json")
+        var state = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        state["seen"] = nil
+        try JSONSerialization.data(withJSONObject: state).write(to: url)
+        worker.failing = [:]
+        let again = makeSync(store); defer { again.shutdown() }
+        settle(store, again)
+        XCTAssertEqual(worker.rows.count, 1)
+    }
+
     /// 受信の途中で消去と設定の反映が重なっても、消した物を取り直さない
     func testClearWithConfigChangeWhileReceivingDoesNotComeBack() {
         worker.pushFromWindows(id: idA, text: "消した文")
