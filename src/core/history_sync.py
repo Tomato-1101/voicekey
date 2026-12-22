@@ -507,6 +507,8 @@ class HistorySync:
         headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
         total_sent = 0
         for i in range(0, len(pending), _POST_CHUNK):
+            if not self.enabled:
+                break  # 送っている途中でオフにされた。残りは送らない
             chunk = pending[i : i + _POST_CHUNK]
             payload = {"items": [self._to_post_item(e) for e in chunk]}
             logger.info(f"履歴同期要求 (送信 {len(chunk)} 件)")
@@ -730,6 +732,8 @@ class HistorySync:
                 tmp.replace(self._outbox_path)
             except Exception as e:
                 logger.error(f"履歴同期: 送信待ちファイルの保存に失敗: {type(e).__name__}")
+                with self._lock:
+                    self._outbox_dirty = True  # 次の機会に書き直す
 
     def _load_cache(self) -> dict:
         """受信キャッシュファイルを読み込む。壊れていれば空で開始する（クラッシュさせない）。"""

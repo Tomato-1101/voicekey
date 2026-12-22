@@ -180,9 +180,14 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
     /// その間のコピーと、送りかけの残りを送らない
     @MainActor
     func stopSharingNow() {
+        stopClipboardNow()
+        queue.async { [weak self] in self?.configuration.enabled = false }
+    }
+
+    @MainActor
+    private func stopClipboardNow() {
         revisionLock.withLock { revision += 1 }
         attachedClipboard?.configure(url: nil, token: nil)
-        queue.async { [weak self] in self?.configuration.enabled = false }
     }
 
     // MARK: - 公開 API
@@ -258,6 +263,8 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
     @discardableResult
     func saveToken(_ token: String) -> Bool {
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 下の applyConfig は通信中だと待たされる。その間のコピーを前のトークンで送らない
+        stopClipboardNow()
         let ok = trimmed.isEmpty ? tokenDeleter() : tokenWriter(trimmed)
         applyConfig()
         return ok
@@ -267,6 +274,7 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
     @MainActor
     @discardableResult
     func deleteToken() -> Bool {
+        stopClipboardNow()
         let ok = tokenDeleter()
         applyConfig()
         return ok
@@ -324,7 +332,11 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
             guard let self, !self.stopped else { return }
             let timer = DispatchSource.makeTimerSource(queue: self.queue)
             timer.schedule(deadline: .now() + Self.syncInterval, repeating: Self.syncInterval)
-            timer.setEventHandler { [weak self] in self?.runCycle(forceFetch: true) }
+            timer.setEventHandler { [weak self] in
+                self?.runCycle(forceFetch: true)
+                // 音声の履歴が断られ続けて新着確認が止まっていても、クリップボードは受け取る
+                self?.clipboard?.requestCycle()
+            }
             self.periodicTimer = timer
             timer.resume()
 
@@ -415,8 +427,11 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
         let pending = outbox
         guard !pending.isEmpty else { return 0 }
 
+        let started = revisionLock.withLock { revision }
         var sent = 0
         for start in stride(from: 0, to: pending.count, by: Self.batchSize) {
+            // 送っている途中で OFF・設定の変更があったら、残りは送らない（ON なら新しい設定で続きから送る）
+            guard revisionLock.withLock({ revision == started }) else { return nil }
             let end = min(start + Self.batchSize, pending.count)
             let chunk = Array(pending[start..<end])
             guard let body = try? JSONEncoder().encode(PostEnvelope(items: chunk)),
@@ -589,6 +604,7 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
             self.retryTimer?.cancel()
             self.retryTimer = nil
             self.runCycle(forceFetch: true)
+            self.clipboard?.requestCycle()
         }
         retryTimer = timer
         timer.resume()

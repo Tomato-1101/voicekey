@@ -131,6 +131,8 @@ final class ClipboardHistoryStore: ObservableObject {
     nonisolated let imagesDirectory: URL
     /// 消去のたびに進める。変換中に消去されたら、出来上がった画像を履歴へ入れない
     private var clearGeneration = 0
+    /// 履歴から外れ、次の保存の後で消す画像
+    private var garbage: [ClipboardImage] = []
 
     /// - Parameters:
     ///   - pasteboard: 監視するペーストボード（テストでは専用の名前付きペーストボードを注入する）
@@ -225,6 +227,8 @@ final class ClipboardHistoryStore: ObservableObject {
     @discardableResult
     func clear() -> Bool {
         guard !saveBlocked else { return false }
+        // まだ見ていない直前のコピーも、消す対象に入れる
+        checkNow()
         // 送信待ちのファイルを先に消す。残ったまま「消した」と言うと、次の起動で送られてしまう
         guard onClear?() ?? true else { return false }
         do {
@@ -381,7 +385,7 @@ final class ClipboardHistoryStore: ObservableObject {
         let duplicates = items.filter { $0.hasSameContent(as: item) }
         items.removeAll { $0.hasSameContent(as: item) }
         items.insert(item, at: items.firstIndex { $0.date <= item.date } ?? items.count)
-        deleteImageFiles(duplicates.compactMap(\.image).filter { $0.file != item.image?.file })
+        garbage += duplicates.compactMap(\.image).filter { $0.file != item.image?.file }
         _ = trimToLimit()
     }
 
@@ -408,7 +412,7 @@ final class ClipboardHistoryStore: ObservableObject {
         }
         guard !dropped.isEmpty else { return false }
         items = kept
-        deleteImageFiles(dropped.compactMap(\.image))
+        garbage += dropped.compactMap(\.image)
         return true
     }
 
@@ -429,9 +433,14 @@ final class ClipboardHistoryStore: ObservableObject {
         }
         let snapshot = items
         let fileURL = fileURL
+        // 外れた画像は、新しい一覧が書けてから消す（書けないまま終了したとき、前の一覧の画像の本体が無くならないように。
+        // 消さずに残った分は、次の起動時に片付く）
+        let unused = garbage.map { imagesDirectory.appendingPathComponent($0.file) }
+        garbage = []
         saveQueue.async {
             do {
                 try Self.write(Self.encode(snapshot), to: fileURL)
+                for url in unused { try? FileManager.default.removeItem(at: url) }
                 completion?(true)
             } catch {
                 // 本文はログに出さない（エラーの種類だけ）

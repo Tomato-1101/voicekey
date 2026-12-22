@@ -356,9 +356,10 @@ class ClipboardSync:
         while True:
             check()
             # ここから先で履歴が消去されたら、このページは入れない（消した直後に戻ってこないように）
-            generation = self._store.clear_generation
+            # session を先に取る（逆だと、間に消去されたときに消す前の画像が取り直し待ちへ入る）
             with self._lock:
                 session = self._session
+            generation = self._store.clear_generation
             resp = self._get_client().get(
                 f"{url}/clipboard",
                 params={"after": cursor, "limit": _PAGE_SIZE, "exclude": self.DEVICE},
@@ -400,8 +401,8 @@ class ClipboardSync:
             if not self._store.save_now():
                 raise _SyncError("履歴を保存できませんでした")
             with self._lock:
-                if url != self._url:
-                    raise _Superseded  # 送り先が変わった。前のサーバーの番号を新しい方に使わない
+                # オフ・送り先の変更があったら進めない。進めると、取り直し待ちに入れなかった画像が二度と届かない
+                check()
                 self._cursor = max(self._cursor, cursor)
                 if session == self._session:  # 消去されていたら、消す前の画像を後から入れない
                     known = {w["id"] for w in self._waiting}

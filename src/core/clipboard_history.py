@@ -622,7 +622,9 @@ class ClipboardHistoryStore:
             if snapshot is not None:
                 self._last_write_ok = self._write(snapshot)
             ok = self._last_write_ok
-        self._collect_garbage()
+        if ok:
+            # 書けていないのに画像を消すと、前の履歴ファイルから戻したときに本体が無い
+            self._collect_garbage()
         return ok
 
     # ---- 保存 ----
@@ -693,7 +695,7 @@ class ClipboardHistoryStore:
             self.save_now()
             with self._lock:
                 # 終わる判断と _save の「スレッドが無ければ作る」を同じロックで見る（依頼の取りこぼし防止）
-                if self._pending is None and not self._garbage:
+                if self._pending is None and (not self._garbage or not self._last_write_ok):
                     self._writer = None
                     return
 

@@ -56,7 +56,8 @@ final class ClipboardSync: @unchecked Sendable {
     private var clears = 0
     /// 送り先・記録の ON/OFF・消去のたびに進める。それより前のコピーを、後から送信待ちへ入れない
     private var session = 0
-    /// 受信をやり直すたびに進める。やり直す前のページでは受信位置を進めない（途中のページを飛ばさないため）
+    /// 受信を最初（state.cursor）からやり直すたびに進める。やり直す前のページでは受信位置を進めない
+    /// （書けなかったページや、前のサーバーの番号を飛ばさないため）
     private var fetchRun = 0
     private var stopped = false
 
@@ -66,6 +67,8 @@ final class ClipboardSync: @unchecked Sendable {
     // ---- queue 上でのみ触る状態 ----
     /// この起動でどこまで受け取ったか。state.cursor（保存する方）は、履歴のファイルに書けてから追いかけて進む
     private var fetched: Int
+    /// fetched がどの fetchRun の物か（違っていたら state.cursor から始める）
+    private var fetchedRun = 0
     private var blobTries: [String: Int] = [:]
     // 送れないだけで受信まで止めない（逆も）ように、待ち時間を分ける
     private var sendBackoff = Backoff()
@@ -150,10 +153,8 @@ final class ClipboardSync: @unchecked Sendable {
         }
         lock.withLock {
             epoch += 1
-            if connection?.url != next?.url {
-                session += 1
-                fetchRun += 1
-            }
+            fetchRun += 1
+            if connection?.url != next?.url { session += 1 }
             connection = next
             if let next, state.server != next.url {
                 // 別のサーバーへは、前のサーバー宛ての分を送らない。番号も別の数え方なので最初から
@@ -163,7 +164,6 @@ final class ClipboardSync: @unchecked Sendable {
             }
         }
         queue.async { [self] in
-            restartFetch()
             sendBackoff = Backoff()
             imageBackoff = Backoff()
             fetchBackoff = Backoff()
@@ -182,14 +182,6 @@ final class ClipboardSync: @unchecked Sendable {
             session += 1
         }
         requestCycle()
-    }
-
-    /// 保存済みの受信位置からもう一度受け取る（同じ行が二度届いても履歴は増えない）。queue 上で呼ぶ
-    private func restartFetch() {
-        lock.withLock {
-            fetchRun += 1
-            fetched = state.cursor
-        }
     }
 
     /// いまコピーされた 1 件を送信待ちへ積む関数（共有していなければ nil）。
@@ -235,7 +227,7 @@ final class ClipboardSync: @unchecked Sendable {
     func serverChanged(latest: Int) {
         queue.async { [self] in
             let pending = lock.withLock { !state.outbox.isEmpty || !state.waiting.isEmpty || latest > state.cursor }
-            if latest > fetched || pending { runCycle() }
+            if pending { runCycle() }
         }
     }
 
@@ -309,12 +301,14 @@ final class ClipboardSync: @unchecked Sendable {
     }
 
     /// 通信のたびに見る。OFF にした・消した後まで、溜まっていた残りを送り続けないため
+    private func check(_ cycle: Cycle) throws {
+        guard lock.withLock({ isCurrent(cycle, pending: nil) }) else { throw Superseded() }
+    }
+
+    /// 続けてよいか。lock を持ったまま呼ぶ
     /// - Parameter pending: 送ろうとしている行（送信待ちから消えていたらやめる）
-    private func check(_ cycle: Cycle, pending: UUID? = nil) throws {
-        let ok = lock.withLock {
-            !stopped && epoch == cycle.epoch && (pending == nil || state.outbox.contains { $0.id == pending })
-        }
-        guard ok else { throw Superseded() }
+    private func isCurrent(_ cycle: Cycle, pending: UUID?) -> Bool {
+        !stopped && epoch == cycle.epoch && (pending == nil || state.outbox.contains { $0.id == pending })
     }
 
     // MARK: - 送信
@@ -371,16 +365,14 @@ final class ClipboardSync: @unchecked Sendable {
 
         // 画像の本体を先に置く。行を先に出すと、相手が本体の無い行を受け取る
         if let blob {
-            try check(cycle, pending: item.id)
-            guard try isAccepted(perform("PUT", "/clipboard/blob/\(id)", body: blob, connection).status) else { return false }
+            guard try isAccepted(perform("PUT", "/clipboard/blob/\(id)", body: blob, cycle, pending: item.id).status) else { return false }
         }
         let post = PostEnvelope(items: [
             WireItem(seq: nil, id: id, device: Self.device, kind: blob == nil ? "text" : "image",
                      payload: payload, blobSize: blob?.count ?? 0)
         ])
         let body = try JSONEncoder().encode(post)
-        try check(cycle, pending: item.id)
-        return try isAccepted(perform("POST", "/clipboard", body: body, connection).status)
+        return try isAccepted(perform("POST", "/clipboard", body: body, cycle, pending: item.id).status)
     }
 
     /// 受け取られたら true、送り直しても通らない断り方（形・大きさ）なら false、他は throw
@@ -403,11 +395,19 @@ final class ClipboardSync: @unchecked Sendable {
 
     private func fetch(_ cycle: Cycle) throws -> Int {
         var received = 0
+        let run = lock.withLock { () -> Int in
+            if fetchedRun != fetchRun {
+                fetchedRun = fetchRun
+                fetched = state.cursor
+            }
+            return fetchRun
+        }
         while true {
             try check(cycle)
-            let (clears, run) = lock.withLock { (self.clears, fetchRun) }
+            let (clears, current) = lock.withLock { (self.clears, fetchRun) }
+            guard current == run else { return received }  // 前のページを履歴に書けなかった。次の周でそこからやり直す
             let path = "/clipboard?after=\(fetched)&limit=\(Self.pageSize)&exclude=\(Self.device)"
-            let response = try perform("GET", path, body: nil, cycle.connection)
+            let response = try perform("GET", path, body: nil, cycle)
             guard response.status == 200 else { throw SyncError(message: "HTTP \(response.status)") }
             guard let page = try? JSONDecoder().decode(GetEnvelope.self, from: response.data) else {
                 throw SyncError(message: "受信データを解析できませんでした")
@@ -422,7 +422,7 @@ final class ClipboardSync: @unchecked Sendable {
                     continue
                 }
                 do {
-                    switch try receive(wire, cycle.connection) {
+                    switch try receive(wire, cycle) {
                     case .item(let item): items.append(item)
                     case .skip: break
                     case .later: waiting.append(wire)
@@ -459,7 +459,7 @@ final class ClipboardSync: @unchecked Sendable {
             try check(cycle)
             let result: Received
             do {
-                result = try receive(wire, cycle.connection)
+                result = try receive(wire, cycle)
             } catch is SyncError {
                 // 通信の失敗は回数に数えない。次は別の画像から試すよう後ろへ回す
                 lock.withLock {
@@ -509,7 +509,6 @@ final class ClipboardSync: @unchecked Sendable {
                     if saved {
                         fetchBackoff = Backoff()
                     } else {
-                        restartFetch()
                         fetchBackoff.fail(uptime())
                         lastError = "クリップボードの同期: 履歴を保存できませんでした"
                         publish()
@@ -527,7 +526,8 @@ final class ClipboardSync: @unchecked Sendable {
     }
 
     /// 届いた 1 行を履歴の形にする。通信できないときだけ throw（同じ所からやり直す）
-    private func receive(_ wire: WireItem, _ connection: Connection) throws -> Received {
+    private func receive(_ wire: WireItem, _ cycle: Cycle) throws -> Received {
+        let connection = cycle.connection
         guard let sealed = Data(base64Encoded: wire.payload),
               let plain = connection.crypto.open(sealed, part: .meta, id: wire.id),
               let meta = try? JSONDecoder().decode(Meta.self, from: plain) else {
@@ -542,7 +542,7 @@ final class ClipboardSync: @unchecked Sendable {
                 id: id, text: meta.text, date: date, appBundleID: nil, appName: meta.appName, device: wire.device))
         }
 
-        let response = try perform("GET", "/clipboard/blob/\(wire.id)", body: nil, connection)
+        let response = try perform("GET", "/clipboard/blob/\(wire.id)", body: nil, cycle)
         guard response.status == 200 else { return .later }
         guard let png = connection.crypto.open(response.data, part: .blob, id: wire.id) else { return .skip }
         // 書けなかった（空き容量不足など）ときも、後でやり直す
@@ -554,8 +554,9 @@ final class ClipboardSync: @unchecked Sendable {
     // MARK: - HTTP・保存
 
     private func perform(
-        _ method: String, _ path: String, body: Data?, _ connection: Connection
+        _ method: String, _ path: String, body: Data?, _ cycle: Cycle, pending: UUID? = nil
     ) throws -> (status: Int, data: Data) {
+        let connection = cycle.connection
         guard let url = URL(string: connection.url + path) else { throw SyncError(message: "同期サーバー URL が不正です") }
         var request = URLRequest(url: url)
         request.httpMethod = method
@@ -564,9 +565,10 @@ final class ClipboardSync: @unchecked Sendable {
         if method == "POST" { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         let semaphore = DispatchSemaphore(value: 0)
         var result: (Int, Data)?
-        // 終了処理が閉じた後のセッションで通信を作ると例外で落ちるので、確認と作成を同じロックの中で行う
+        // 確認と通信の開始を同じロックの中で行う（OFF・消去が済んだ後に新しい通信を始めない。
+        // 終了処理が閉じた後のセッションで通信を作ると例外で落ちるので、それも防ぐ）
         let started = lock.withLock { () -> Bool in
-            guard !stopped else { return false }
+            guard isCurrent(cycle, pending: pending) else { return false }
             urlSession.dataTask(with: request) { data, response, error in
                 // 途中で切れた応答を完全な物として扱わない
                 if error == nil, let http = response as? HTTPURLResponse { result = (http.statusCode, data ?? Data()) }

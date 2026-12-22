@@ -494,9 +494,9 @@ final class ClipboardSyncTests: XCTestCase {
         XCTAssertEqual(store.items.map(\.text), ["あ"])
     }
 
-    /// 1 ページ目の保存だけ失敗したとき、2 ページ目の成功で 1 ページ目を飛ばさない
+    /// 1 ページ目の保存だけ失敗したとき、後のページの成功で 1 ページ目を飛ばさない
     func testFailedPageIsNotSkippedByLaterPage() {
-        for i in 0..<25 {
+        for i in 0..<55 {
             worker.pushFromWindows(
                 id: String(format: "0a0b0c0d0000400080000000%08d", i), text: "t\(i)",
                 date: String(format: "2026-12-22T01:00:%02d.000Z", i))
@@ -514,7 +514,7 @@ final class ClipboardSyncTests: XCTestCase {
         sync.shutdown()
         let again = makeSync(store); defer { again.shutdown() }
         settle(store, again)
-        XCTAssertEqual(store.items.count, 25)
+        XCTAssertEqual(store.items.count, 55)
     }
 
     /// 消去の時点で本体が取れていなかった画像も、後から戻ってこない
@@ -549,6 +549,23 @@ final class ClipboardSyncTests: XCTestCase {
         try FileManager.default.removeItem(at: state)
         XCTAssertTrue(store.clear())
         XCTAssertFalse(try String(contentsOf: state, encoding: .utf8).contains("消したい文"))
+    }
+
+    /// コピーした直後（次の確認の前）に消去しても、そのコピーが後から入らない
+    func testClearIncludesCopyNotSeenYet() {
+        let store = makeStore()
+        let sync = makeSync(store); defer { sync.shutdown() }
+        settle(store, sync)
+        worker.failing = ["POST /clipboard": 500]
+        board.clearContents()
+        board.setString("直前のコピー", forType: .string)
+        XCTAssertTrue(store.clear())
+        store.checkNow()
+        worker.failing = [:]
+        sync.configure(url: "http://127.0.0.1:8765", token: "test-token")
+        settle(store, sync)
+        XCTAssertEqual(store.items, [])
+        XCTAssertEqual(worker.rows.count, 0)
     }
 
     func testImageCopiedWhileSharingWasOffIsNotSent() {
@@ -689,6 +706,11 @@ final class ClipboardSyncTests: XCTestCase {
         historySync.waitForIdleForTesting()
         settle(store, sync)
         XCTAssertNotNil(sync.sender())
+        // トークンを消した時も、その場で止まる
+        historySync.deleteToken()
+        XCTAssertNil(sync.sender())
+        historySync.waitForIdleForTesting()
+        settle(store, sync)
         let before = worker.requests.count
         historySync.pollForTesting()
         settle(store, sync)

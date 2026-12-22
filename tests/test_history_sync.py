@@ -108,6 +108,29 @@ class TestSharingOff(_SyncTestBase):
         hs.enqueue({"id": "a", "text": "t", "date": "2026-12-22T09:00:00+09:00"})
         self.assertEqual(hs.status()["pending"], 0)
 
+    def test_switching_off_midway_stops_the_rest(self):
+        config = _enabled_config("https://sync.test")
+        posts = []
+
+        def handler(request):
+            posts.append(len(json.loads(request.content)["items"]))
+            hs._cfg_enabled = False  # 1 回目の送信中にオフにされた
+            return httpx.Response(200, json={"accepted": 200})
+
+        hs = self._make(handler, config)
+        for i in range(201):
+            hs.enqueue({"id": str(i), "text": "t", "date": "2026-12-22T09:00:00+09:00"})
+        hs._flush_outbox("token", "https://sync.test")
+        self.assertEqual(posts, [200])
+
+    def test_outbox_is_written_again_after_failure(self):
+        hs = self._make(_forbidden_handler)
+        hs.enqueue({"id": "a", "text": "t", "date": "2026-12-22T09:00:00+09:00"})
+        with mock.patch.object(Path, "replace", side_effect=OSError):
+            hs._save_outbox()
+        hs.stop()
+        self.assertEqual(len(json.loads((self.base_dir / "sync_outbox.json").read_text(encoding="utf-8"))), 1)
+
     def test_old_backlog_is_dropped_only_when_off(self):
         backlog = json.dumps([{"id": "old", "text": "昔の入力", "date": "2026-10-01T09:00:00+09:00"}])
         for enabled, expected in ((True, 1), (False, 0)):

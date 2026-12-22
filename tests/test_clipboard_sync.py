@@ -402,6 +402,35 @@ class SyncTests(_Base):
         self.assertEqual(self.store.items(), [])
         self.assertFalse(self.sync.needs_run(1))
 
+    def test_off_and_on_while_receiving_does_not_lose_image(self):
+        item = "0a0b0c0d-0000-4000-8000-000000000001"
+        self.worker.push_from_mac(item, png=_png())
+        blob = self.worker.blobs.pop(item)
+        original = self.sync._receive
+
+        def toggled(*args):
+            result = original(*args)
+            self.sync.set_server(None)
+            self.sync.set_server(URL)
+            return result
+
+        with mock.patch.object(self.sync, "_receive", side_effect=toggled):
+            self.sync.run(TOKEN, URL)
+        self.assertTrue(self.sync.needs_run(1))
+        self.worker.blobs[item] = blob
+        self.sync.run(TOKEN, URL)
+        self.assertEqual(len(self.store.items()), 1)
+
+    def test_replaced_image_file_stays_until_history_is_saved(self):
+        self._copy_image(_png())
+        self._copy_text("間")
+        self.store.flush()
+        with mock.patch.object(self.store, "_write", return_value=False):
+            self._copy_image(_png())  # 同じ画像なので前の行が外れるが、履歴のファイルには書けない
+        self.assertEqual(len(self._images()), 2)
+        self.store.flush()
+        self.assertEqual(len(self._images()), 1)
+
     def test_cursor_waits_for_history_to_be_saved(self):
         self.worker.push_from_mac("0a0b0c0d-0000-4000-8000-000000000001", text="あ")
         with mock.patch.object(self.store, "save_now", return_value=False):
