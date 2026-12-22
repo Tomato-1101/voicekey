@@ -551,6 +551,26 @@ final class ClipboardSyncTests: XCTestCase {
         XCTAssertFalse(try String(contentsOf: state, encoding: .utf8).contains("消したい文"))
     }
 
+    /// 受信の途中で消去と設定の反映が重なっても、消した物を取り直さない
+    func testClearWithConfigChangeWhileReceivingDoesNotComeBack() {
+        worker.pushFromWindows(id: idA, text: "消した文")
+        worker.pushFromWindows(id: idB, png: png())
+        let store = makeStore()
+        let sync = makeSync(store, start: false); defer { sync.shutdown() }
+        let once = Once()
+        worker.onRequest = {
+            guard $0.hasPrefix("GET /clipboard/blob"), once.take() else { return }
+            _ = sync.discardPending()
+            sync.configure(url: "http://127.0.0.1:8765", token: "test-token")
+        }
+        sync.setRecording(true)
+        sync.configure(url: "http://127.0.0.1:8765", token: "test-token")
+        settle(store, sync)
+        sync.requestCycle()
+        settle(store, sync)
+        XCTAssertEqual(store.items, [])
+    }
+
     /// コピーした直後（次の確認の前）に消去しても、そのコピーが後から入らない
     func testClearIncludesCopyNotSeenYet() {
         let store = makeStore()

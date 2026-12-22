@@ -424,12 +424,13 @@ class ClipboardHistoryStore:
             self._garbage.extend(paths)
             self._start_writer()
 
-    def _collect_garbage(self) -> None:
-        """頼まれた画像を消す（使用中で消せなかった分は次の起動時に片付く）。"""
+    def _remove_images(self, paths: List[Path]) -> None:
+        """画像を消す（使用中で消せなかった分は次の起動時に片付く）。"""
         with self._lock:
             used = {(e.get("image") or {}).get("file") for e in self._items}
-            paths, self._garbage = [p for p in self._garbage if p.name not in used], []
         for path in paths:
+            if path.name in used:
+                continue
             try:
                 path.unlink(missing_ok=True)
             except OSError:
@@ -506,9 +507,8 @@ class ClipboardHistoryStore:
 
     @property
     def clear_generation(self) -> int:
-        """消去のたびに増える番号（受信を始めた後に消去されたかを見る）。"""
-        with self._lock:
-            return self._clear_generation
+        """消去のたびに 2 増える番号（受信を始めた後に消去されたかを見る）。奇数の間は消去の途中。"""
+        return self._clear_generation
 
     def merge_remote(self, entry: Dict[str, object], generation: Optional[int] = None) -> bool:
         """他の端末のコピー（同期で届いた分）を日時の位置へ入れる。画像は store_image 済みで渡す。
@@ -586,19 +586,25 @@ class ClipboardHistoryStore:
         Returns:
             消去できたら True
         """
-        # 送信待ちのファイルを先に消す。残ったまま「消した」と言うと、次の起動で送られてしまう
-        if self.on_clear is not None and not self.on_clear():
-            return False
-        with self._write_lock:
+        with self._lock:
+            self._clear_generation += 1  # 消去の途中（この間に始まった受信も、消す前の物として扱う）
+        try:
+            # 送信待ちのファイルを先に消す。残ったまま「消した」と言うと、次の起動で送られてしまう
+            if self.on_clear is not None and not self.on_clear():
+                return False
+            with self._write_lock:
+                with self._lock:
+                    if not self._write([]):
+                        return False
+                    removed, self._items = self._items, []
+                    self._pending = None
+                    self._last_write_ok = True
+                    self._clear_generation += 1
+                    self._delete_images(removed)
+            return True
+        finally:
             with self._lock:
-                if not self._write([]):
-                    return False
-                removed, self._items = self._items, []
-                self._pending = None
-                self._last_write_ok = True
-                self._clear_generation += 1
-                self._delete_images(removed)
-        return True
+                self._clear_generation += self._clear_generation % 2  # 失敗して抜けたときも偶数へ戻す
 
     def flush(self) -> None:
         """保存待ちの一覧があれば、その場で書く（終了時とテスト用）。"""
@@ -619,12 +625,17 @@ class ClipboardHistoryStore:
                 snapshot, self._pending = self._pending, None
                 if snapshot is None and not self._last_write_ok:
                     snapshot = list(self._items)  # 前に書けなかった分。新しい変更が無くても書き直す
+                # この一覧で要らなくなった画像だけを消す（書いている間に頼まれた分は、次の一覧が書けてから）
+                garbage, self._garbage = self._garbage, []
             if snapshot is not None:
                 self._last_write_ok = self._write(snapshot)
             ok = self._last_write_ok
-        if ok:
-            # 書けていないのに画像を消すと、前の履歴ファイルから戻したときに本体が無い
-            self._collect_garbage()
+            if ok:
+                self._remove_images(garbage)
+            else:
+                # 書けていないのに画像を消すと、前の履歴ファイルから戻したときに本体が無い
+                with self._lock:
+                    self._garbage = garbage + self._garbage
         return ok
 
     # ---- 保存 ----

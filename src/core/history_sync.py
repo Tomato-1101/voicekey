@@ -174,6 +174,8 @@ class HistorySync:
 
         self._cfg_enabled = False
         self._cfg_url = ""
+        # 設定・トークンが変わるたびに進める（送っている途中で変わったら、残りを前の設定で送らない）
+        self._revision = 0
         self._load_config()
 
         self._outbox: List[dict] = self._load_outbox()
@@ -358,6 +360,7 @@ class HistorySync:
         with self._lock:
             self._cfg_enabled = enabled
             self._cfg_url = url
+            self._revision += 1
 
     # ------------------------------------------------------------------
     # ワーカースレッド
@@ -459,6 +462,7 @@ class HistorySync:
         """
         with self._lock:
             cfg_enabled, url, token_invalid = self._cfg_enabled, self._cfg_url, self._token_invalid
+            revision = self._revision
         if not (cfg_enabled and url):
             return
         if token_invalid or not self._check_url(url):
@@ -471,7 +475,7 @@ class HistorySync:
             return  # 未設定（configured=False）。UI 側の案内に任せて静かに待つ
 
         fetch_requested = self._consume_fetch_requested()
-        sent = self._flush_outbox(token, url)
+        sent = self._flush_outbox(token, url, revision)
 
         do_fetch = periodic or fetch_requested or sent > 0
         received = 0
@@ -496,8 +500,12 @@ class HistorySync:
     # 送信（POST /history）
     # ------------------------------------------------------------------
 
-    def _flush_outbox(self, token: str, url: str) -> int:
-        """送信待ちを ≤200 件ずつ POST する。失敗したチャンクで打ち切る（順序を保つため）。"""
+    def _flush_outbox(self, token: str, url: str, revision: int) -> int:
+        """送信待ちを ≤200 件ずつ POST する。失敗したチャンクで打ち切る（順序を保つため）。
+
+        Args:
+            revision: token・url を読んだときの設定の番号
+        """
         with self._lock:
             pending = list(self._outbox)
         if not pending:
@@ -507,8 +515,8 @@ class HistorySync:
         headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
         total_sent = 0
         for i in range(0, len(pending), _POST_CHUNK):
-            if not self.enabled:
-                break  # 送っている途中でオフにされた。残りは送らない
+            if revision != self._revision:
+                break  # 送っている途中でオフ・トークンの削除などがあった。残りは前の設定で送らない
             chunk = pending[i : i + _POST_CHUNK]
             payload = {"items": [self._to_post_item(e) for e in chunk]}
             logger.info(f"履歴同期要求 (送信 {len(chunk)} 件)")

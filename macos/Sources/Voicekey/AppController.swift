@@ -215,6 +215,7 @@ final class AppController: ObservableObject {
         )
         clipboardHistory.shareSender = { clipboardSync.sender() }
         clipboardHistory.onClear = { clipboardSync.discardPending() }
+        sync.beforeConnecting = { [weak clipboardHistory] in clipboardHistory?.checkNow() }
         sync.attachClipboard(clipboardSync)
         sync.applyConfig()
 

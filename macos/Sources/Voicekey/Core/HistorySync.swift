@@ -23,6 +23,8 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
     struct Configuration: Equatable {
         var enabled: Bool
         var url: String
+        /// この設定を読んだときの revision（違っていたら、反映待ちの新しい設定がある）
+        var revision = 0
     }
 
     static let batchSize = 200
@@ -192,12 +194,17 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
 
     // MARK: - 公開 API
 
+    /// 接続先を決め直す直前に呼ぶ（共有を始める前のコピーを、まだ見ていないなら先に見ておいてもらう。
+    /// 後から見つけると、共有を始めた後のコピーとして送ってしまう）
+    @MainActor var beforeConnecting: (() -> Void)?
+
     /// 設定を読み直し、401 停止とバックオフを解除して即時同期する。
     @MainActor
     func applyConfig() {
         let next = configurationProvider()
         // 通信中でもその場で止める（下の queue は通信が終わるまで順番が来ない）
         if !next.enabled { stopSharingNow() }
+        beforeConnecting?()
         let revision = revisionLock.withLock { () -> Int in
             self.revision += 1
             return self.revision
@@ -207,7 +214,8 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
             self.configuration = Configuration(
                 enabled: next.enabled,
                 url: next.url.trimmingCharacters(in: .whitespacesAndNewlines)
-                    .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "/")),
+                revision: revision
             )
             self.tokenInvalid = false
             self.pollUnsupported = false
@@ -427,11 +435,10 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
         let pending = outbox
         guard !pending.isEmpty else { return 0 }
 
-        let started = revisionLock.withLock { revision }
         var sent = 0
         for start in stride(from: 0, to: pending.count, by: Self.batchSize) {
-            // 送っている途中で OFF・設定の変更があったら、残りは送らない（ON なら新しい設定で続きから送る）
-            guard revisionLock.withLock({ revision == started }) else { return nil }
+            // OFF・トークンや URL の変更があったら、前の設定では送らない（ON なら新しい設定の反映後に送る）
+            guard revisionLock.withLock({ revision == configuration.revision }) else { return nil }
             let end = min(start + Self.batchSize, pending.count)
             let chunk = Array(pending[start..<end])
             guard let body = try? JSONEncoder().encode(PostEnvelope(items: chunk)),

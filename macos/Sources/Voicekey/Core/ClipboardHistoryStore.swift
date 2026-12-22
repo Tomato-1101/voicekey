@@ -227,8 +227,6 @@ final class ClipboardHistoryStore: ObservableObject {
     @discardableResult
     func clear() -> Bool {
         guard !saveBlocked else { return false }
-        // まだ見ていない直前のコピーも、消す対象に入れる
-        checkNow()
         // 送信待ちのファイルを先に消す。残ったまま「消した」と言うと、次の起動で送られてしまう
         guard onClear?() ?? true else { return false }
         do {
@@ -242,6 +240,8 @@ final class ClipboardHistoryStore: ObservableObject {
         let images = items.compactMap(\.image)
         items = []
         clearGeneration += 1
+        // まだ見ていない直前のコピーも、消した物として扱う
+        lastChangeCount = pasteboard.changeCount
         deleteImageFiles(images)
         return true
     }

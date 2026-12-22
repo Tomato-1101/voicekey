@@ -114,13 +114,13 @@ class TestSharingOff(_SyncTestBase):
 
         def handler(request):
             posts.append(len(json.loads(request.content)["items"]))
-            hs._cfg_enabled = False  # 1 回目の送信中にオフにされた
+            hs.apply_config()  # 1 回目の送信中にトークンを消した・オフにした
             return httpx.Response(200, json={"accepted": 200})
 
         hs = self._make(handler, config)
         for i in range(201):
             hs.enqueue({"id": str(i), "text": "t", "date": "2026-12-22T09:00:00+09:00"})
-        hs._flush_outbox("token", "https://sync.test")
+        hs._flush_outbox("token", "https://sync.test", hs._revision)
         self.assertEqual(posts, [200])
 
     def test_outbox_is_written_again_after_failure(self):

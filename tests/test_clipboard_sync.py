@@ -421,6 +421,68 @@ class SyncTests(_Base):
         self.sync.run(TOKEN, URL)
         self.assertEqual(len(self.store.items()), 1)
 
+    def test_clear_with_config_change_while_receiving_does_not_come_back(self):
+        self.worker.push_from_mac("0a0b0c0d-0000-4000-8000-000000000001", text="消した文")
+        self.worker.push_from_mac("0a0b0c0d-0000-4000-8000-000000000002", png=_png())
+        blob = self.worker.blobs.pop("0a0b0c0d-0000-4000-8000-000000000002")
+        original = self.sync._receive
+
+        def interrupted(wire, *args):
+            result = original(wire, *args)
+            if wire["kind"] == "image":
+                self.store.clear()
+                self.sync.set_server(URL)
+            return result
+
+        with mock.patch.object(self.sync, "_receive", side_effect=interrupted):
+            self.sync.run(TOKEN, URL)
+        self.worker.blobs["0a0b0c0d-0000-4000-8000-000000000002"] = blob
+        self.sync.run(TOKEN, URL)
+        self.sync.run(TOKEN, URL)
+        self.assertEqual(self.store.items(), [])
+
+    def test_image_received_in_the_middle_of_clear_does_not_come_back(self):
+        item = "0a0b0c0d-0000-4000-8000-000000000001"
+        self.worker.push_from_mac(item, png=_png())
+        blob = self.worker.blobs.pop(item)
+        discard = self.sync.discard_pending
+
+        def discard_then_receive():
+            result = discard()
+            self.sync.run(TOKEN, URL)  # 送信待ちを消してから履歴を消すまでの間に、受信が 1 周する
+            return result
+
+        self.store.on_clear = discard_then_receive
+        self.assertTrue(self.store.clear())
+        self.worker.blobs[item] = blob
+        self.sync.set_server(URL)
+        self.sync.run(TOKEN, URL)
+        self.assertEqual(self.store.items(), [])
+
+    def test_image_replaced_during_save_stays_until_next_save(self):
+        self._copy_image(_png())
+        self.store.flush()
+        write = self.store._write
+        calls = []
+
+        def slow_write(items):
+            calls.append(len(items))
+            if len(calls) > 1:
+                return False  # 次の一覧は書けない
+            ok = write(items)
+            # 書いている間に同じ画像をもう一度コピーした
+            entry = self.store._new_entry("", None, None)
+            self.store._record_image(entry, _png(), None, self.store.clear_generation, None)
+            return ok
+
+        with mock.patch.object(self.store, "_start_writer"), mock.patch.object(self.store, "_write", slow_write):
+            self._copy_text("間")
+            self.store.save_now()
+            self.store.save_now()
+        saved = json.loads(self.store.path.read_text(encoding="utf-8"))
+        names = {e["image"]["file"] for e in saved if e.get("image")}
+        self.assertTrue(names and names <= set(self._images()))
+
     def test_replaced_image_file_stays_until_history_is_saved(self):
         self._copy_image(_png())
         self._copy_text("間")

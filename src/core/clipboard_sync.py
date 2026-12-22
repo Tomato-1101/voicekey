@@ -128,6 +128,8 @@ class ClipboardSync:
         self._epoch = 0
         # 送り先が変わる・履歴が消去されるたびに進める。それより前のコピーや受信を、後から入れないため
         self._session = 0
+        # 中身を見た一番新しい番号。消去したら、ここまでは受信済みにする（取り直すと、消した物が戻ってくる）
+        self._seen = 0
 
     # ---- 入口（呼び出し元を待たせない） ----
 
@@ -168,6 +170,7 @@ class ClipboardSync:
         with self._lock:
             self._outbox = []
             self._waiting = []
+            self._cursor = max(self._cursor, self._seen)
             self._session += 1
             self._dirty = True
         return self.save()
@@ -183,6 +186,7 @@ class ClipboardSync:
                 if self._server:
                     # 別のサーバーへは、前のサーバー宛ての分を送らない。番号も別の数え方なので最初から
                     self._cursor, self._outbox, self._waiting = 0, [], []
+                self._seen = 0
                 self._server = url
                 self._dirty = True
         for backoff in (self._send_backoff, self._image_backoff, self._fetch_backoff, self._waiting_backoff):
@@ -356,9 +360,6 @@ class ClipboardSync:
         while True:
             check()
             # ここから先で履歴が消去されたら、このページは入れない（消した直後に戻ってこないように）
-            # session を先に取る（逆だと、間に消去されたときに消す前の画像が取り直し待ちへ入る）
-            with self._lock:
-                session = self._session
             generation = self._store.clear_generation
             resp = self._get_client().get(
                 f"{url}/clipboard",
@@ -373,6 +374,15 @@ class ClipboardSync:
                 cursor = max([cursor, *(int(wire["seq"]) for wire in items)])
             except (KeyError, TypeError, ValueError):
                 raise _SyncError("受信データを解析できませんでした") from None
+            if not more:
+                cursor = max(cursor, latest)  # 自分が送った分は返ってこないので、番号だけ追いつく
+            with self._lock:
+                if url != self._server:
+                    raise _Superseded
+                self._seen = max(self._seen, cursor)
+                if self._cleared_since(generation):
+                    self._cursor = max(self._cursor, cursor)
+                    self._dirty = True
             before = received
             waiting = []
             images_ok = True
@@ -395,8 +405,6 @@ class ClipboardSync:
             finally:
                 # 画面の作り直しは 1 ページに 1 回（途中で失敗しても、入った分は見せる）
                 self._notify(received > before)
-            if not more:
-                cursor = max(cursor, latest)  # 自分が送った分は返ってこないので、番号だけ追いつく
             # 履歴がファイルに入ってから受信済みにする。先に進めると、間で終了したときに二度と届かない
             if not self._store.save_now():
                 raise _SyncError("履歴を保存できませんでした")
@@ -404,12 +412,16 @@ class ClipboardSync:
                 # オフ・送り先の変更があったら進めない。進めると、取り直し待ちに入れなかった画像が二度と届かない
                 check()
                 self._cursor = max(self._cursor, cursor)
-                if session == self._session:  # 消去されていたら、消す前の画像を後から入れない
+                if not self._cleared_since(generation):  # 消去されていたら、消す前の画像を後から入れない
                     known = {w["id"] for w in self._waiting}
                     self._waiting += [w for w in waiting if w["id"] not in known]
                 self._dirty = True
             if not more:
                 return received
+
+    def _cleared_since(self, generation: int) -> bool:
+        """generation を読んだ後に履歴が消去されたか（消去の途中に読んだ物も含む）。"""
+        return generation % 2 == 1 or generation != self._store.clear_generation
 
     def _retry_waiting(self, url: str, headers: dict, crypto: ClipboardCrypto, check: Callable[[], None]) -> int:
         """本体が取れていなかった画像を取り直す。何度やっても取れない物はあきらめる。"""

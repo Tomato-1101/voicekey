@@ -67,6 +67,8 @@ final class ClipboardSync: @unchecked Sendable {
     // ---- queue 上でのみ触る状態 ----
     /// この起動でどこまで受け取ったか。state.cursor（保存する方）は、履歴のファイルに書けてから追いかけて進む
     private var fetched: Int
+    /// 中身を見た一番新しい番号。消去したら、ここまでは受信済みにする（取り直すと、消した物が戻ってくる）
+    private var seen = 0
     /// fetched がどの fetchRun の物か（違っていたら state.cursor から始める）
     private var fetchedRun = 0
     private var blobTries: [String: Int] = [:]
@@ -159,6 +161,7 @@ final class ClipboardSync: @unchecked Sendable {
             if let next, state.server != next.url {
                 // 別のサーバーへは、前のサーバー宛ての分を送らない。番号も別の数え方なので最初から
                 if state.server != nil { state = State() }
+                seen = 0
                 state.server = next.url
                 save()
             }
@@ -210,6 +213,7 @@ final class ClipboardSync: @unchecked Sendable {
         lock.withLock {
             state.outbox = []
             state.waiting = []
+            state.cursor = max(state.cursor, seen)
             clears += 1
             session += 1
             save()
@@ -412,6 +416,17 @@ final class ClipboardSync: @unchecked Sendable {
             guard let page = try? JSONDecoder().decode(GetEnvelope.self, from: response.data) else {
                 throw SyncError(message: "受信データを解析できませんでした")
             }
+            var next = page.items.compactMap(\.seq).reduce(fetched, max)
+            // 自分が送った分は返ってこないので、番号だけ追いつく
+            if !page.more { next = max(next, page.latest) }
+            try lock.withLock {
+                guard state.server == cycle.connection.url else { throw Superseded() }
+                seen = max(seen, next)
+                if self.clears != clears {
+                    state.cursor = max(state.cursor, next)
+                    save()
+                }
+            }
             var items: [ClipboardItem] = []
             var waiting: [WireItem] = []
             var imagesReachable = true
@@ -434,9 +449,6 @@ final class ClipboardSync: @unchecked Sendable {
                     waiting.append(wire)
                 }
             }
-            var next = page.items.compactMap(\.seq).reduce(fetched, max)
-            // 自分が送った分は返ってこないので、番号だけ追いつく
-            if !page.more { next = max(next, page.latest) }
             fetched = next
             received += items.count
             handOver(items, clears: clears, run: run) { [next, waiting] state, cleared in
