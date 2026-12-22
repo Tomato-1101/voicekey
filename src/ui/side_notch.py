@@ -19,6 +19,7 @@ Mac 版 SideNotch.swift と対の Windows 実装:
 
 import time
 from datetime import datetime, timezone
+from functools import lru_cache
 from typing import Dict, List, Optional
 
 from PySide6.QtCore import QMimeData, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
@@ -27,6 +28,8 @@ from PySide6.QtGui import (
     QFont,
     QFontMetricsF,
     QGuiApplication,
+    QImage,
+    QImageReader,
     QPainter,
     QPen,
     QPixmap,
@@ -99,7 +102,10 @@ def filter_items(items: List[Dict[str, str]], query: str) -> List[Dict[str, str]
     q = (query or "").strip().lower()
     if not q:
         return list(items)
-    return [e for e in items if q in str(e.get("text", "")).lower()]
+    return [
+        e for e in items
+        if q in str(e.get("text", "")).lower() or (e.get("image") and q in IMAGE_LABEL)
+    ]
 
 
 # 履歴パネルの絞り込み（Mac の SideNotchFilter と同じ 3 つ）
@@ -112,6 +118,8 @@ _FILTER_LABELS = ("すべて", "音声入力", "クリップボード")
 
 # 行の種類の印（Mac の mic / doc.on.clipboard に当たる）
 _KIND_ICON = {FILTER_VOICE: "mic", FILTER_CLIPBOARD: "copy"}
+# 画像の行の呼び名（表示と検索で同じ語を使う）
+IMAGE_LABEL = "画像"
 # クリップボードの行に出す文字数の上限（巨大なテキストで描画が重くならないように。コピーは全文）
 CLIP_DISPLAY_CHARS = 500
 
@@ -172,20 +180,31 @@ def empty_message(filter_kind: str, query: str, clipboard_running: bool) -> str:
 
 
 def display_text(entry: Dict[str, str]) -> str:
-    """行に出す本文。クリップボードは先頭だけを改行を詰めて出す（2 行表示なので）。"""
+    """行に出す本文。クリップボードは先頭だけを改行を詰めて出す（2 行表示なので）。Mac から届いた行には印を付ける。"""
+    origin = "[Mac] " if entry.get("device") == "mac" else ""
+    image = entry.get("image")
+    if image:
+        return f"{origin}{IMAGE_LABEL} {image['width']}×{image['height']}"
     text = str(entry.get("text", ""))
     if entry.get("kind") == FILTER_CLIPBOARD:
-        return " ".join(text[:CLIP_DISPLAY_CHARS].splitlines())
-    return text
+        return origin + " ".join(text[:CLIP_DISPLAY_CHARS].splitlines())
+    return origin + text
 
 
-def marked_mime_data(text: str) -> QMimeData:
-    """「監視・履歴に残さないで」の印付きのテキスト（Windows の Clipboard Formats の取り決め）。
+def marked_mime_data(text: str, image: Optional[QImage] = None) -> QMimeData:
+    """「監視・履歴に残さないで」の印付きの中身（Windows の Clipboard Formats の取り決め）。
 
     パネルからのコピーを自分のクリップボード履歴に記録し直さない（並びが変わったり重複したりしないように）。
+
+    Args:
+        text: 本文
+        image: 画像の行をコピーするときの画像（あれば本文の代わりに置く）
     """
     mime = QMimeData()
-    mime.setText(text)
+    if image is not None:
+        mime.setImageData(image)
+    else:
+        mime.setText(text)
     mime.setData(EXCLUDE_MIME, b"\x00\x00\x00\x00")
     # DWORD の 0 ＝ Win+V の履歴とクラウド同期に入れない
     mime.setData(CAN_INCLUDE_MIME, b"\x00\x00\x00\x00")
@@ -218,6 +237,27 @@ def _two_lines(text: str, f: QFont, width: float) -> List[str]:
     return lines or [""]
 
 
+@lru_cache(maxsize=120)
+def _thumbnail(path: str, dpr: float) -> Optional[QPixmap]:
+    """画像の行に出す縮小版（読めなければ None）。読み取りながら縮小するので原寸を展開しない形式もある。
+
+    ファイル名は行ごとに一意で中身が変わらないので、場所だけで覚えておける。
+    """
+    reader = QImageReader(path)
+    size = reader.size()
+    if not size.isValid():
+        return None
+    box = QSize(int(_HistoryRow.THUMB_W * dpr), int(_HistoryRow.THUMB_H * dpr))
+    if size.width() > box.width() or size.height() > box.height():
+        reader.setScaledSize(size.scaled(box, Qt.AspectRatioMode.KeepAspectRatio).expandedTo(QSize(1, 1)))
+    image = reader.read()
+    if image.isNull():
+        return None
+    pixmap = QPixmap.fromImage(image)
+    pixmap.setDevicePixelRatio(dpr)
+    return pixmap
+
+
 class _HistoryRow(QAbstractButton):
     """履歴 1 行（本文 2 行まで＋相対時刻＋コピーの印）。クリックでコピー。
 
@@ -229,9 +269,16 @@ class _HistoryRow(QAbstractButton):
     PAD_V = 8
     GAP = 3
     COPIED_SEC = 1.5
+    # 画像の行の縮小版の枠（Mac の ClipboardThumbnail と同じ高さ）
+    THUMB_W = 280
+    THUMB_H = 72
 
-    def __init__(self, entry: Dict[str, str], last: bool = False, parent=None) -> None:
+    def __init__(
+        self, entry: Dict[str, str], last: bool = False, parent=None, image_path: Optional[str] = None
+    ) -> None:
         super().__init__(parent)
+        # 画像の本体の場所（画像の行だけ）。縮小版は画面に出るときに初めて読む
+        self._image_path = image_path
         self._text = str(entry.get("text", ""))
         # 描くのは表示用の本文（クリップボードは先頭だけ）。コピーとツールチップは全文
         self._shown = display_text(entry)
@@ -265,7 +312,8 @@ class _HistoryRow(QAbstractButton):
     def heightForWidth(self, width: int) -> int:  # noqa: N802
         body = QFontMetricsF(self._body_font()).lineSpacing() * len(self._lines(width))
         small = QFontMetricsF(self._small_font()).lineSpacing()
-        return int(self.PAD_V * 2 + body + self.GAP + small + 0.999)
+        thumb = self.THUMB_H + self.GAP if self._image_path else 0
+        return int(self.PAD_V * 2 + thumb + body + self.GAP + small + 0.999)
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(320, self.heightForWidth(320))
@@ -303,6 +351,20 @@ class _HistoryRow(QAbstractButton):
         small_fm = QFontMetricsF(small_font)
         x = float(self.PAD_H)
         y = float(self.PAD_V)
+        if self._image_path:
+            pixmap = _thumbnail(self._image_path, self.devicePixelRatioF())
+            if pixmap is not None:
+                size = pixmap.deviceIndependentSize()
+                rect = QRectF(x, y, size.width(), size.height())
+                path = QPainterPath()
+                path.addRoundedRect(rect, 4, 4)
+                painter.save()
+                painter.setClipPath(path)
+                painter.drawPixmap(rect.topLeft(), pixmap)
+                painter.restore()
+                painter.setPen(QPen(p.line, 1.0))
+                painter.drawPath(path)
+            y += self.THUMB_H + self.GAP
         painter.setFont(body_font)
         painter.setPen(p.text)
         for line in self._lines(self.width()):
@@ -611,15 +673,17 @@ class SideNotchHistoryPanel(QWidget):
     PANEL_HEIGHT = 440
     MARGIN = 16  # 影を描く余白
 
-    def __init__(self, history, clipboard=None) -> None:
+    def __init__(self, history, clipboard=None, history_sync=None) -> None:
         """
         Args:
             history: 音声入力の履歴（items() を持つ）
             clipboard: クリップボードの履歴（items() と is_running を持つ。無ければ音声入力だけ）
+            history_sync: Mac との履歴共有（オンなら Mac の音声入力も混ぜて出す）
         """
         super().__init__()
         self._history = history
         self._clipboard = clipboard
+        self._history_sync = history_sync
         self._query = ""
         self._filter = FILTER_ALL
         self._setup_window()
@@ -762,7 +826,7 @@ class SideNotchHistoryPanel(QWidget):
                 w.deleteLater()
 
         clip_items = self._clipboard.items() if self._clipboard is not None else []
-        merged = merge_entries(self._history.items(), clip_items, self._filter)
+        merged = merge_entries(self._voice_items(), clip_items, self._filter)
         items = filter_items(merged, self._query)
         if not items:
             running = bool(self._clipboard is not None and self._clipboard.is_running)
@@ -776,20 +840,34 @@ class SideNotchHistoryPanel(QWidget):
             return
 
         for i, entry in enumerate(items):
-            row = _HistoryRow(entry, last=(i == len(items) - 1))
+            path = self._clipboard.image_path(entry) if entry.get("image") else None
+            row = _HistoryRow(entry, last=(i == len(items) - 1), image_path=str(path) if path else None)
             row.clicked.connect(
-                lambda _=False, r=row, text=str(entry.get("text", "")): self._copy(text, r)
+                lambda _=False, r=row, text=str(entry.get("text", "")), image=path: self._copy(text, r, image)
             )
             self._list_layout.insertWidget(i, row)
 
-    def _copy(self, text: str, row: Optional[_HistoryRow] = None) -> None:
-        """履歴テキストをクリップボードへコピーする（フォーカスは奪わない）。"""
-        if not text:
+    def _voice_items(self) -> List[Dict[str, str]]:
+        """音声入力の履歴。共有がオンなら Mac の分も混ぜる（ホームの「最近の履歴」と同じ読み方）。"""
+        local = self._history.items()
+        sync = self._history_sync
+        if sync is not None and sync.enabled:
+            return sync.merged_items(local, limit=getattr(self._history, "limit", 200))
+        return local
+
+    def _copy(self, text: str, row: Optional[_HistoryRow] = None, image_path=None) -> None:
+        """履歴の本文か画像をクリップボードへコピーする（フォーカスは奪わない）。"""
+        image = None
+        if image_path is not None:
+            image = QImage(str(image_path))
+            if image.isNull():
+                return  # 読めなければ、いまのクリップボードを消さずに何もしない
+        elif not text:
             return
         clipboard = QApplication.clipboard()
         if clipboard is not None:
             # 印付きで置く: 自分のクリップボード履歴に記録し直さず、Win+V にも残さない
-            clipboard.setMimeData(marked_mime_data(text))
+            clipboard.setMimeData(marked_mime_data(text, image))
         if row is not None:
             row.show_copied()
 
@@ -846,16 +924,18 @@ class SideNotch(QObject):
     # 外側クリック（非アクティブ化）で閉じた直後のスリット再クリックが即開き直すのを防ぐ猶予
     _REOPEN_GUARD_SEC = 0.25
 
-    def __init__(self, history, enabled: bool = True, clipboard=None) -> None:
+    def __init__(self, history, enabled: bool = True, clipboard=None, history_sync=None) -> None:
         """
         Args:
             history: 音声入力の履歴
             enabled: スリットを出すか
             clipboard: クリップボードの履歴（ClipboardHistoryStore。無ければ音声入力だけ）
+            history_sync: Mac との履歴共有（HistorySync。無ければこの PC の履歴だけ）
         """
         super().__init__()
         self._history = history
         self._clipboard = clipboard
+        self._history_sync = history_sync
         self._enabled = enabled
         self._last_closed_at = 0.0
 
@@ -906,6 +986,8 @@ class SideNotch(QObject):
         """履歴パネルを開く。"""
         if not self._enabled:
             return
+        if self._history_sync is not None:
+            self._history_sync.request_fetch()  # 確認の周期を待たずに Mac の分を取りに行く
         if self._panel is None:
             self._make_panel()
         # 開くたびに「すべて」へ戻す（Mac はパネルを作り直すので毎回「すべて」になる）。set_filter が一覧も作り直す
@@ -916,13 +998,29 @@ class SideNotch(QObject):
         self._panel.activateWindow()  # 検索欄へ入力できるようにする
         self._panel._search.setFocus()
 
+    def refresh(self) -> None:
+        """Mac の分が届いた。開いているパネルを作り直す（見ている位置は動かさない）。"""
+        if self._panel is None or not self._panel.isVisible():
+            return
+        bar = self._panel._scroll.verticalScrollBar()
+        position, maximum = bar.value(), bar.maximum()
+        self._panel.refresh()
+
+        def restore() -> None:
+            # 新しい行は上に入るので、下へ送っているときは増えた高さの分だけずらす（先頭を見ているときは先頭のまま）
+            bar.setValue(position + bar.maximum() - maximum if position > 0 else 0)
+
+        QTimer.singleShot(0, restore)
+
     def _close_panel(self) -> None:
         if self._panel is not None and self._panel.isVisible():
             self._panel.hide()
         self._last_closed_at = time.monotonic()
 
     def _make_panel(self) -> None:
-        self._panel = SideNotchHistoryPanel(self._history, clipboard=self._clipboard)
+        self._panel = SideNotchHistoryPanel(
+            self._history, clipboard=self._clipboard, history_sync=self._history_sync
+        )
         self._panel.open_home_requested.connect(self._on_open_home)
         self._panel.deactivated.connect(self._close_panel)
 

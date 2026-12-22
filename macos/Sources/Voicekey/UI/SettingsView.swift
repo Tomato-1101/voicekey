@@ -842,7 +842,7 @@ private struct GeneralSettingsTab: View {
                 Toggle(isOn: $config.clipboardHistoryEnabled) {
                     SettingRowLabel(
                         title: "クリップボードの履歴を残す",
-                        detail: "パスワード管理アプリなど、履歴に残さない印が付いたコピーは記録しません。"
+                        detail: "コピーした文字と画像（スクショなど）を残します。画像は 100 枚・300MB まで。パスワード管理アプリなど、履歴に残さない印が付いたコピーは記録しません。"
                     )
                 }
                 Picker(selection: $config.clipboardHistoryLimit) {
@@ -853,7 +853,7 @@ private struct GeneralSettingsTab: View {
                 LabeledContent {
                     Button("消去", role: .destructive) { confirmingClipboardClear = true }
                         .confirmationDialog(
-                            "クリップボードの履歴をすべて消去しますか？",
+                            "この Mac のクリップボードの履歴をすべて消去しますか？",
                             isPresented: $confirmingClipboardClear
                         ) {
                             Button("消去", role: .destructive) {
@@ -861,12 +861,17 @@ private struct GeneralSettingsTab: View {
                             }
                             Button("キャンセル", role: .cancel) {}
                         } message: {
-                            Text("この操作は取り消せません。")
+                            Text("この操作は取り消せません。共有した分は、Windows と同期サーバー（7 日で消えます）には残ります。")
                         }
                 } label: {
                     SettingRowLabel(title: "クリップボードの履歴を消去", detail: clipboardClearMessage)
                 }
-                Toggle("Windows と履歴を共有", isOn: $config.historySyncEnabled)
+                Toggle(isOn: $config.historySyncEnabled) {
+                    SettingRowLabel(
+                        title: "Windows と履歴を共有",
+                        detail: "音声入力とクリップボードの履歴を数秒で揃えます。クリップボードの中身は暗号化して送り、サーバーからは 7 日で消えます。20MB を超える画像はこの Mac にだけ残ります。"
+                    )
+                }
 
                 // 共有の詳細（サーバー・トークン・状態）は、共有をオンにしたときだけ出す
                 // （使わない人には関係の無い入力欄が 3 行並んで、ページが読みにくくなっていたため）
@@ -925,11 +930,11 @@ private struct GeneralSettingsTab: View {
 
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 12) {
-                Text("送信待ち \(historySync.pendingCount) 件")
+                Text("送信待ち \(historySync.pendingCount + historySync.clipboardPendingCount) 件")
                 Text("最終同期 \(lastSyncText)")
             }
             .foregroundStyle(.secondary)
-            if let error = historySync.errorMessage {
+            if let error = historySync.errorMessage ?? historySync.clipboardErrorMessage {
                 Text(error).foregroundStyle(.red)
             }
         }
@@ -2041,10 +2046,12 @@ private struct DictionaryTab: View {
     }
 
     /// 文をクリップボードへ写す
-    private func copyToClipboard(_ text: String) {
+    /// - Parameter keepsOutOfHistory: クリップボードの履歴に残さない印を付ける（他の端末にも送られなくなる）
+    private func copyToClipboard(_ text: String, keepsOutOfHistory: Bool = false) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
+        if keepsOutOfHistory { pasteboard.setString("", forType: ClipboardHistoryStore.transientType) }
     }
 
     /// 書き出しをファイルに保存する（既定のファイル名は voicekey-dictionary.txt）
@@ -2070,7 +2077,8 @@ private struct DictionaryTab: View {
             suggestionMessage = DictionarySuggestion.emptyMessage
             return
         }
-        copyToClipboard(result.text)
+        // 認識そのままの文が入るので、この端末の外（履歴の共有）へ出さない
+        copyToClipboard(result.text, keepsOutOfHistory: true)
         suggestionMessage = DictionarySuggestion.copiedMessage(count: result.includedCount)
     }
 

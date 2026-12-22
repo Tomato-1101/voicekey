@@ -99,6 +99,9 @@ settings.yaml
 # 履歴同期の送信待ち・受信キャッシュ。開発実行時にリポジトリ直下へ出る
 sync_outbox.json
 sync_cloud_cache.json
+clipboard_history.json*
+clipboard_sync.json*
+clipboard_images/
 # Soniox の接続先リージョンの記憶（キーの指紋とリージョン名だけ）。開発実行時にリポジトリ直下へ出る
 soniox_regions.json
 # Windows 版を開発実行したときにリポジトリ直下へ出る個人データ（履歴の本文・実績・API 使用量・

@@ -16,7 +16,7 @@ from unittest import mock
 
 import httpx
 
-from src.core.history_sync import HistorySync
+from src.core.history_sync import HistorySync, is_allowed_server_url
 from src.utils import secrets
 
 
@@ -30,7 +30,7 @@ class _FakeConfig:
         return self._data.get(key, default)
 
 
-def _enabled_config(url: str = "http://sync.test") -> _FakeConfig:
+def _enabled_config(url: str = "https://sync.test") -> _FakeConfig:
     return _FakeConfig({"history_sync": {"enabled": True, "url": url}})
 
 
@@ -63,12 +63,13 @@ class TestEnqueueAndFlush(_SyncTestBase):
     """enqueue() の永続化と、成功 POST による outbox のクリアを検証する。"""
 
     def test_enqueue_persists_to_outbox_file(self):
-        """enqueue() は通信せず sync_outbox.json へ即座に追記する。"""
+        """enqueue() はメモリに積むだけで、sync_outbox.json へは常駐スレッド（終了時は stop）が書く。"""
         hs = self._make(_forbidden_handler)
         hs.enqueue({"id": "abc123", "text": "hello", "date": "2026-09-02T09:00:00+09:00", "device": "windows"})
 
         outbox_path = self.base_dir / "sync_outbox.json"
-        self.assertTrue(outbox_path.exists())
+        self.assertFalse(outbox_path.exists())  # 貼り付けの直前に呼ばれるので、ここでは書かない
+        hs.stop()
         data = json.loads(outbox_path.read_text(encoding="utf-8"))
         self.assertEqual(data[0]["id"], "abc123")
         self.assertEqual(hs.status()["pending"], 1)
@@ -99,6 +100,61 @@ class TestEnqueueAndFlush(_SyncTestBase):
         self.assertEqual(hs.status()["pending"], 0)
 
 
+class TestSharingOff(_SyncTestBase):
+    """共有がオフの間の入力を送らない・昔の版が溜めた分も送らない。"""
+
+    def test_off_does_not_queue(self):
+        hs = self._make(_forbidden_handler, _FakeConfig({"history_sync": {"enabled": False, "url": "https://sync.test"}}))
+        hs.enqueue({"id": "a", "text": "t", "date": "2026-12-22T09:00:00+09:00"})
+        self.assertEqual(hs.status()["pending"], 0)
+
+    def test_old_backlog_is_dropped_only_when_off(self):
+        backlog = json.dumps([{"id": "old", "text": "昔の入力", "date": "2026-10-01T09:00:00+09:00"}])
+        for enabled, expected in ((True, 1), (False, 0)):
+            (self.base_dir / "sync_outbox.json").write_text(backlog, encoding="utf-8")
+            hs = self._make(
+                _forbidden_handler, _FakeConfig({"history_sync": {"enabled": enabled, "url": "https://sync.test"}}))
+            self.assertEqual(hs.status()["pending"], expected)
+            hs.stop()
+        self.assertEqual(json.loads((self.base_dir / "sync_outbox.json").read_text(encoding="utf-8")), [])
+
+
+class TestServerUrl(_SyncTestBase):
+    """トークンを平文の http で外へ送らない・ログに URL やトークンを残さない。"""
+
+    def test_allowed_urls(self):
+        for url, ok in (
+            ("https://a.workers.dev", True), ("http://localhost:8799", True), ("http://127.0.0.1:8799", True),
+            ("http://a.workers.dev", False), ("https://u:p@a.dev", False), ("https://a.dev?key=1", False), ("https://a.dev#key", False), ("", False),
+        ):
+            self.assertEqual(is_allowed_server_url(url), ok, url)
+
+    def test_plain_http_is_never_contacted(self):
+        hs = self._make(_forbidden_handler, _FakeConfig({"history_sync": {"enabled": True, "url": "http://a.dev"}}))
+        hs.enqueue({"id": "a", "text": "t", "date": "2026-12-22T09:00:00+09:00"})
+        hs._run_cycle(periodic=True)
+        hs._poll()
+        self.assertIn("https", hs.status()["last_error"])
+
+    def test_error_text_does_not_leak(self):
+        def handler(request):
+            raise httpx.LocalProtocolError("Illegal header value b'Bearer secret'")
+
+        hs = self._make(handler)
+        with self.assertLogs("src.core.history_sync", level="WARNING") as logs:
+            hs._poll()
+        self.assertNotIn("secret", "".join(logs.output) + hs.status()["last_error"])
+
+
+class TestEnqueueDoesNotWait(_SyncTestBase):
+    """貼り付けの直前に呼ばれる enqueue が、受信キャッシュの書き込みを待たない。"""
+
+    def test_enqueue_during_cache_write(self):
+        hs = self._make(_forbidden_handler)
+        with mock.patch.object(hs, "_save_cache", side_effect=lambda cache: self.assertFalse(hs._lock.locked())):
+            hs._merge_cache([{"id": "a", "text": "t", "date": "2026-12-22T09:00:00Z", "received_at": "2026"}])
+
+
 class TestRawIsNotSynced(_SyncTestBase):
     """履歴の raw（認識そのままの文）は同期へ出さない（送受信の形を変えない）。"""
 
@@ -116,6 +172,7 @@ class TestRawIsNotSynced(_SyncTestBase):
             "id": "raw1", "text": "整形後", "date": "2026-11-29T09:00:00+09:00",
             "device": "windows", "raw": "認識そのまま",
         })
+        hs._save_outbox()
         outbox = json.loads((self.base_dir / "sync_outbox.json").read_text(encoding="utf-8"))
         self.assertNotIn("raw", outbox[0])
         hs._run_cycle()
@@ -135,6 +192,7 @@ class TestRawIsNotSynced(_SyncTestBase):
         store = HistoryStore(self.base_dir / "history.json", on_add=hs.enqueue)
         store.add("整形後", raw="認識そのまま")
         self.assertEqual(store.items()[0]["raw"], "認識そのまま")
+        hs._save_outbox()
         outbox = json.loads((self.base_dir / "sync_outbox.json").read_text(encoding="utf-8"))
         self.assertNotIn("raw", outbox[0])
 
@@ -293,7 +351,7 @@ class TestDisabled(_SyncTestBase):
     def test_disabled_makes_no_requests(self):
         hs = self._make(
             _forbidden_handler,
-            config=_FakeConfig({"history_sync": {"enabled": False, "url": "http://sync.test"}}),
+            config=_FakeConfig({"history_sync": {"enabled": False, "url": "https://sync.test"}}),
         )
         hs.enqueue({"id": "x1", "text": "t", "date": "2026-09-02T09:00:00+09:00", "device": "windows"})
         hs._run_cycle()  # _forbidden_handler が呼ばれなければ OK

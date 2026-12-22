@@ -62,6 +62,7 @@ from .core import sound_fx
 from .core.audio_preprocess import preprocess as preprocess_audio
 from .core.text_utils import join_segments
 from .core.clipboard_history import ClipboardHistoryStore
+from .core.clipboard_sync import ClipboardSync
 from .core.history import HistoryStore
 from .core.history_sync import HistorySync
 from .core.api_usage import ApiUsageStore
@@ -349,6 +350,8 @@ class VoicekeyApp(QObject):
     hands_free_changed = Signal(bool)
     # 履歴同期の受信キャッシュが変わった（同期スレッドから emit → UI スレッドで履歴表示を更新）
     history_sync_changed = Signal()
+    # この PC でのコピーがクリップボードの履歴に入った（画像は変換後に別スレッドから届く）
+    clipboard_changed = Signal()
     # 録音中の HUD に出す翻訳の印（"→EN" 等。空文字で消す）
     translate_badge_changed = Signal(str)
     # 貼り付け先アプリの実行ファイルパス（空文字で消す）。アイコンの取り出しは UI スレッドで行う
@@ -461,6 +464,14 @@ class VoicekeyApp(QObject):
             app_provider=self._clipboard_source_app,
         )
         self._input_handler.on_self_write = self._clipboard_history.ignore_next_change
+        # クリップボードの履歴も Mac と揃える（送り先・トークンは音声入力の履歴の共有と同じ設定を使う）
+        self._clipboard_sync = ClipboardSync(
+            self._clipboard_history, on_changed=self.history_sync_changed.emit, wake=self._history_sync.wake
+        )
+        self._clipboard_history.share_sender = self._clipboard_sync.sender
+        self._clipboard_history.on_change = self.clipboard_changed.emit
+        self._clipboard_history.on_clear = self._clipboard_sync.discard_pending
+        self._history_sync.attach_clipboard(self._clipboard_sync)
 
         # --- 使用実績（節約時間・レベル・連続日数。設定の「実績」タブで表示。貼り付け後に集計する） ---
         self._stats = StatsStore()
@@ -542,7 +553,12 @@ class VoicekeyApp(QObject):
             history=self._history,
             enabled=bool(self._config.get("side_notch_enabled", True)),
             clipboard=self._clipboard_history,
+            history_sync=self._history_sync,
         )
+        # Mac 側の履歴が届いたら、開いているパネルにもその場で足す
+        self.history_sync_changed.connect(self._side_notch.refresh)
+        # スクショは変換が終わってから履歴に入るので、開いているパネルへ後から足す
+        self.clipboard_changed.connect(self._side_notch.refresh)
         self.status_changed.connect(self._side_notch.set_status)
         self._side_notch.open_home_requested.connect(self._open_home)
         # 監視スレッドを起動する前に繋ぐ（起動直後のホットリロードも取りこぼさない）
@@ -575,7 +591,7 @@ class VoicekeyApp(QObject):
         self._history_sync.enable()
         sync_status = self._history_sync.status()
         if sync_status["enabled"]:
-            logger.info(f"履歴同期: 有効 ({self._config.get('history_sync', {}).get('url', '')})")
+            logger.info("履歴同期: 有効")
         else:
             logger.info("履歴同期: 無効")
 
@@ -2176,6 +2192,8 @@ class VoicekeyApp(QObject):
                 logger.warning(f"キーボードリスナー停止失敗: {e}")
 
         self._task_q.put(None)  # ワーカー停止
+        # 変換中の画像を履歴と送信待ちに入れてから同期を止める（逆だと、コピー直後に終了した分が送られない）
+        self._clipboard_history.flush()
         self._history_sync.stop()
         # クリップボードの記録を止め、保存待ちの履歴を書き切る（保存は専用スレッドなので終了で失わないように）
         self._clipboard_history.stop()

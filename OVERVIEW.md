@@ -65,7 +65,7 @@ Mac はメニューバー常駐、Windows はタスクトレイ常駐。文字�
 | 履歴 | 直近の文字起こし結果を保持（両 OS とも既定 200 件〔設定で 50〜1000〕＋貼付先アプリ・日時のメタデータ、検索付き。Win のアプリ名は Win32 API の実行ファイル名＋FileDescription）。整形・置き換え前の文字起こし（`raw`）も端末内にだけ残す（辞書の提案用・同期には送らない） | ✅ | ✅ |
 | ホーム画面 | 統計 3 カード（累計入力／節約できた時間／この期間）＋最近の履歴のダッシュボード。**Mac** は起動・再オープンで開くメインウィンドウのホーム面（アプリ別使用率・マイクテスト・ガイド再表示・サイドバーで同一ウィンドウ設定切替つき。再オープン時は最後の画面を復元）／**Win** は設定ウィンドウ先頭の「ホーム」ページ（アプリ別使用率は履歴のアプリ情報なしのため非対応）。詳細は CHANGELOG | ✅ | ✅ |
 | API の利用料金 | ホームに今日/今月/累計の推定料金（USD）・プロバイダー×モデル別内訳・直近 30 日推移（定価／実際に払った分の切替つき）、メニュー（Win はトレイ）に「今日の API 料金」。10/2 以前はログ・統計から推定（`Core/ApiUsageBackfill.swift`）。単価表は `Core/ApiPricing.swift`、日次集計は `Core/ApiUsageStore.swift`（api-usage.json・数量のみ保存） | ✅ | ✅ |
-| クリップボード履歴 | コピーしたテキストを記録し、履歴バーの履歴パネルに音声入力の履歴と並べて出す（すべて／音声入力／クリップボードの切替・パスワード管理アプリ等の印付きは記録しない・件数は設定で 50〜1000・既定 ON） | ✅ | ✅ |
+| クリップボード履歴 | コピーした文字と画像（クリップボードに入れたスクショも。100 枚・300MB まで）を記録し、履歴バーの履歴パネルに音声入力の履歴と並べて出す（すべて／音声入力／クリップボードの切替・パスワード管理アプリ等の印付きは記録しない・件数は設定で 50〜1000・既定 ON） | ✅ | ✅ |
 | 履歴バー | 画面左端の履歴バー → クリックで検索付き履歴パネル（黒基調・録音中はアクセント点灯・フォーカス非奪取・既定 ON。検索は Mac＝テキスト/アプリ名・Win＝テキスト） | ✅ | ✅ |
 | 操作音 / メディアダッキング | 録音開始/停止のブリップ音（同一周波数で合成）・録音中はメディア音量を自動で下げる（既定 ON。Win ダッキングは Core Audio/pycaw・非対応時は無害スキップ） | ✅ | ✅ |
 | 最後の入力を再貼り付け | グローバルキー（既定 Mac ⌃⌘V・Win Ctrl+Alt+V）で直前の入力を再貼り付け | ✅ | ✅ |
@@ -78,7 +78,7 @@ Mac はメニューバー常駐、Windows はタスクトレイ常駐。文字�
 | ローカル文字起こし「ローカル（Apple）」（personal のみ・macOS 26+） | 文字起こしを Apple のオンデバイス音声認識（SpeechAnalyzer）で Mac の中だけで行う。通信・API キーなし＝オフライン可。録音中から並行認識し離した瞬間に確定（実測 92〜155ms）。認識言語は「言語」設定に従い、初回だけモデル DL（進捗は録音 HUD） | ✅ | ❌ |
 | 翻訳して入力（personal のみ・macOS 26+） | 文字起こしの最終テキストを訳してから貼り付ける（本命は「日本語で話す→英語が入力される」）。**全体で 1 トグル**・出力言語は 英/中/韓/西/日 から選択・エンジンは Apple オンデバイス（既定）/ Groq の 2 択（Gemini は出さない）。貼り付け直前に 1 回だけ適用し、失敗時は原文フォールバック。録音中に押すとその回だけ翻訳する「1 回翻訳キー」（既定 右⇧）つき | ✅ | ✅（Groq のみ） |
 | スクリーンショット添付 | 録音中に撮影キー（既定 左⌃）を押して離すと範囲選択で撮影し、文に `[画像N]` の印を入れて画像と一緒に貼る（GUI は画像→文を ⌘V、ターミナルは印で区切って画像を ⌃V）。撮るとハンズフリーへ切替・ピルに枚数（`Core/ScreenshotAttach.swift` / `Paster.pasteSequence`・計画 `docs/SCREENSHOT_ATTACH_PLAN.md`） | ✅ | ❌ |
-| 履歴同期（Mac ⇄ Windows） | Cloudflare Workers + D1 経由で音声入力履歴を共有（自分専用・共有トークン 1 本・既定オフ）。詳細は `docs/HISTORY_SYNC.md` | ✅ | ✅ |
+| 履歴同期（Mac ⇄ Windows） | Cloudflare Workers + D1 + KV 経由で音声入力の履歴・コピーした文字と画像を数秒で共有（コピーした物は暗号化・サーバーでは 7 日で削除・自分専用・共有トークン 1 本・既定オフ）。詳細は `docs/HISTORY_SYNC.md` | ✅ | ✅ |
 
 ## 5. アーキ地図（責務 → ファイル）
 
@@ -100,7 +100,7 @@ Mac はメニューバー常駐、Windows はタスクトレイ常駐。文字�
 | VAD / マイク自動検出 / 履歴 | `Core/VoiceActivity.swift` / `MicAutoDetector.swift` / `HistoryStore.swift` | `core/vad.py` / `mic_auto_detect.py` / `history.py` |
 | 辞書の取り込み・書き出し / AI への依頼文 | `Core/DictionaryImport.swift`（`voicekey://dictionary-import` の解釈も）/ `Core/DictionarySuggestion.swift` / `UI/DictionaryImportSheet.swift` | `core/dictionary_import.py` / `core/dictionary_suggestion.py` / `ui/pages/dictionary_import_dialog.py` |
 | 辞書の言葉を認識エンジンへ渡す | `Core/RecognitionHints.swift`（選び方と上限。送るのは `Transcriber.swift` / `SonioxLiveTranscriber.swift`） | `core/recognition_hints.py`（送るのは `api_transcriber.py` / `streaming_transcriber.py`） |
-| 履歴同期（Mac ⇄ Windows） | `Core/HistorySync.swift` | `core/history_sync.py` |
+| 履歴同期（Mac ⇄ Windows） | `Core/HistorySync.swift`・`Core/ClipboardSync.swift`・`Core/ClipboardCrypto.swift` | `core/history_sync.py`・`core/clipboard_sync.py`・`core/clipboard_crypto.py` |
 | クリップボード履歴 | `Core/ClipboardHistoryStore.swift`（changeCount のポーリング・clipboard-history.json） | `core/clipboard_history.py`（`QClipboard.dataChanged`・clipboard_history.json） |
 | 使用実績（統計・レベル） | `Core/StatsStore.swift` | `core/stats.py` |
 | 設定画面 UI | `UI/SettingsView.swift`（サイドバー＝初期設定 / 音声入力 / 字幕と議事録 / アプリ・タブ id は `MainWindowView.TabID`）/ `HotkeyRecorderView.swift`（キーキャップ表示）/ `GroupedChoiceMenu.swift`＋`Config/EngineModelChoice.swift`（エンジン＋モデルの 1 ポップアップ。録音キー・ライブ字幕・Meet ボットの録音で共用・「（おすすめ）」は一覧に 1 件）/ `Core/FormatPromptTemplates.swift`（整形プロンプトのひな形）/ `Glass.swift`（ガラス様式・押しやすい行の共通部品）。見た目の確認は `--ui-snapshot`（`CLI/UISnapshotTestMode.swift`・画面外で全ページを PNG 化） | `ui/settings_window.py`（窓とサイドバー）/ `ui/pages/*.py`（1 ページ 1 ファイル・開いたときに作る）/ `ui/theme.py`（色・寸法・QSS・Windows 11 の文字の段とアクセント色）/ `ui/components.py`（Windows 11 の「設定」アプリに合わせた行・スイッチ・ボタン等の部品）。実画面の確認は CI の `scripts/dev/settings_probe.py` |
@@ -120,8 +120,8 @@ Mac はメニューバー常駐、Windows はタスクトレイ常駐。文字�
 | OS 抽象化 / ログイン起動 / ログ | ネイティブ API 直 | `platform/` / `utils/autostart.py` / `utils/logger.py` |
 | 行動ログ（操作と状態遷移の記録・14 日で自動削除） | `Core/ActionLog.swift`（`~/Library/Logs/voicekey/voicekey-YYYY-MM-DD.log`）/ `Core/DiagnosticLog.swift`（1 回ごとの `[計測]` 行・ライブ接続・設定差分の診断ログ） | `utils/logger.py`（日付ローテート・`%LOCALAPPDATA%\voicekey\logs\app.log`）/ `core/diagnostics.py`（1 回ごとの `[計測]` 行） |
 
-**履歴同期**: Mac と Windows の音声入力履歴を共有する機能。両 OS 共通のバックエンドとして `sync-worker/`
-（Cloudflare Workers + D1、1 Worker・共有トークン 1 本）を新設し、Mac（`Core/HistorySync.swift`）と
+**履歴同期**: Mac と Windows の履歴バーの中身（音声入力・コピーした文字・画像）を共有する機能。両 OS 共通のバックエンドとして `sync-worker/`
+（Cloudflare Workers + D1 + KV、1 Worker・共有トークン 1 本）を新設し、Mac（`Core/HistorySync.swift`）と
 Windows（`core/history_sync.py`）の両クライアントを実装済み。詳細・API 仕様は `docs/HISTORY_SYNC.md` を参照。
 
 ## 6. 配布構成（要点のみ・詳細は HANDOFF.md）

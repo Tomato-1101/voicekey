@@ -10,24 +10,36 @@ POST /history（送信）・GET /history（取得）を行う。
 （keyring の voicekey.SyncToken）のみで行う。
 
 貼り付け経路をブロックしないことが最優先のため:
-- enqueue() はファイル追記のみで通信しない（HistoryStore.add と同じスレッドから呼ばれる）
+- enqueue() はメモリに積むだけで、ファイルにも通信にも触らない（貼り付けの直前に呼ばれる）
 - ネットワーク・401・サーバーエラーはすべてこのモジュール内で握り、ログに残すだけにする
+
+数秒おきに GET /changes（中身の無い軽い確認）を呼び、増えていたときだけ受信する。
+クリップボードの同期（clipboard_sync.ClipboardSync）もこの確認とスレッドに相乗りする。
 """
 
 import json
+import logging
+import re
 import sys
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
+from urllib.parse import urlsplit
 
 import httpx
 
+from ..platform.windows.idle import idle_seconds
 from ..utils import secrets
 from ..utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+# httpx は通信のたびに URL 付きで 1 行残す。同期の分は出さない（数秒おきの確認でログが埋まるのと、
+# 同期サーバーの場所や画像の id をログに残さないため。結果はこのモジュールが件数で残す）
+_SYNC_PATH = re.compile(r"/(changes|history|clipboard)[/? ]")
+logging.getLogger("httpx").addFilter(lambda record: not _SYNC_PATH.search(record.getMessage()))
 
 OUTBOX_FILE_NAME = "sync_outbox.json"
 CACHE_FILE_NAME = "sync_cloud_cache.json"
@@ -48,6 +60,21 @@ def _default_base_dir() -> Path:
         return Path(sys.executable).parent
     # 開発時はプロジェクトルート
     return Path(__file__).parent.parent.parent
+
+
+def is_allowed_server_url(url: str) -> bool:
+    """トークンを送ってよい URL か（Mac の isAllowedServerURL と同じ。https 必須、手元の確認だけ http 可）。
+
+    トークンは暗号化の鍵の元でもあるので、平文の http で外へ出さない。
+    """
+    try:
+        parts = urlsplit(str(url).strip())
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        return False
+    if not host or parts.username is not None or parts.query or parts.fragment:
+        return False
+    return parts.scheme == "https" or (parts.scheme == "http" and host in ("127.0.0.1", "localhost"))
 
 
 def _now_iso() -> str:
@@ -78,6 +105,14 @@ def parse_iso_date(s: str) -> datetime:
     return dt
 
 
+def _reason(e: Exception) -> str:
+    """画面とログに出す失敗の理由。例外の文には URL やヘッダーの値が混ざりうるので使わない。"""
+    if isinstance(e, httpx.HTTPError):
+        return "ネットワークエラー"
+    message = str(e)
+    return message if message.startswith("HTTP ") else "受信データを解析できませんでした"
+
+
 class HistorySync:
     """
     履歴を Cloudflare Worker（sync-worker/）経由で Mac と共有するクラス。
@@ -90,6 +125,12 @@ class HistorySync:
     DEVICE = "windows"
     # 定期実行の間隔（秒）。enable() 直後の 1 回はこれを待たず即座に走る
     _SYNC_INTERVAL_SEC = 300.0
+    # 変化の確認の間隔（秒）。Workers の無料枠（1 日 10 万回）に 2 台で収まる長さ
+    _POLL_INTERVAL_SEC = 5.0
+    # 操作が無い間は確認をこの回数に 1 回へ減らす（＝60 秒おき。見ていない間の通信を節約する）
+    _IDLE_POLL_STRIDE = 12
+    # これだけ操作が無ければ「見ていない」とみなす（秒）
+    _IDLE_THRESHOLD_SEC = 180.0
 
     def __init__(
         self,
@@ -127,11 +168,23 @@ class HistorySync:
         self._last_sync: Optional[str] = None
         self._last_error: Optional[str] = None
 
+        # 古い Worker（/changes が無い）につながっている。設定を直すまで確認をやめ、300 秒の定期実行だけで動く
+        self._poll_unsupported = False
+        self._clipboard = None
+
         self._cfg_enabled = False
         self._cfg_url = ""
         self._load_config()
 
         self._outbox: List[dict] = self._load_outbox()
+        # 送信待ちの変更をまだファイルに書いていない（書くのは常駐スレッド）
+        self._outbox_dirty = False
+        self._outbox_write_lock = threading.Lock()
+        if self._outbox and not self._cfg_enabled:
+            # 2.8 までは共有がオフの間の入力も溜めていた。オンにした瞬間に昔の分まで送らないように捨てる
+            # （手元の履歴には残っている）
+            self._outbox = []
+            self._outbox_dirty = True
         self._cache: dict = self._load_cache()
 
     # ------------------------------------------------------------------
@@ -161,13 +214,40 @@ class HistorySync:
         thread.start()
         self._wake_event.set()  # 最初のサイクルを 300 秒待たせない
 
+    def attach_clipboard(self, clipboard) -> None:
+        """クリップボードの同期を相乗りさせる（設定・トークン・変化の確認・スレッドを共有する）。
+
+        Args:
+            clipboard: ClipboardSync
+        """
+        self._clipboard = clipboard
+        clipboard.set_server(self._clipboard_url())
+
+    def _clipboard_url(self) -> Optional[str]:
+        """クリップボードの送り先。送れる状態（URL とトークンがそろっている）でなければ None。
+
+        そろう前のコピーを溜めて後から送らないため（設定のためにコピーしたトークン自身も含む）。
+        """
+        with self._lock:
+            enabled, url = self._cfg_enabled, self._cfg_url
+        if not enabled or not is_allowed_server_url(url) or not secrets.get_api_key(secrets.SERVICE_SYNC_TOKEN):
+            return None
+        return url
+
+    def wake(self) -> None:
+        """送信待ちが増えたことを常駐スレッドへ知らせる。"""
+        self._wake_event.set()
+
     def stop(self, timeout: float = 2.0) -> None:
         """ワーカースレッドを停止する（アプリ終了時に呼ぶ）。"""
         self._stop_event.set()
         self._wake_event.set()
         thread = self._thread
+        if self._clipboard is not None:
+            self._clipboard.stop()
         if thread is not None:
             thread.join(timeout=timeout)
+        self._save_outbox()
 
     def apply_config(self) -> None:
         """設定を再読み込みし、401 による停止を解除して、ワーカーを起こす。"""
@@ -175,10 +255,16 @@ class HistorySync:
         with self._lock:
             self._token_invalid = False
             self._in_error_streak = False
+            self._backoff_sec = 0.0
+            self._next_allowed_at = 0.0
+        self._last_error = None
+        self._poll_unsupported = False
+        if self._clipboard is not None:
+            self._clipboard.set_server(self._clipboard_url())
         self._wake_event.set()
 
     def enqueue(self, entry: dict) -> None:
-        """HistoryStore.on_add から呼ばれる。送信待ちに追記して即座に返る（通信しない）。
+        """HistoryStore.on_add から呼ばれる。送信待ちに積んで即座に返る（貼り付けの直前なのでファイルも書かない）。
 
         Args:
             entry: {"id", "text", "date", "device"} を含む履歴エントリのコピー
@@ -186,6 +272,8 @@ class HistorySync:
         entry_id = str(entry.get("id") or "")
         if not entry_id:
             return  # id の無いエントリは送信できない（サーバー側の重複排除キー）
+        if not self.enabled:
+            return  # 共有オフの間の入力は送らない（Mac と同じ。後でオンにしてもさかのぼって送らない）
         item = {
             "id": entry_id,
             "text": entry.get("text", ""),
@@ -194,7 +282,7 @@ class HistorySync:
         }
         with self._lock:
             self._outbox.append(item)
-            self._save_outbox_locked()
+            self._outbox_dirty = True
         self._wake_event.set()
 
     def request_fetch(self) -> None:
@@ -246,6 +334,9 @@ class HistorySync:
             enabled_cfg = self._cfg_enabled
             url = self._cfg_url
         token = secrets.get_api_key(secrets.SERVICE_SYNC_TOKEN)
+        if self._clipboard is not None:
+            pending += self._clipboard.pending
+            last_error = last_error or self._clipboard.last_error
         return {
             "enabled": bool(enabled_cfg and url),
             "configured": bool(url) and bool(token),
@@ -273,16 +364,91 @@ class HistorySync:
     # ------------------------------------------------------------------
 
     def _worker_loop(self) -> None:
-        """定期実行 + 起床で 1 サイクルずつ回す常駐ループ。"""
+        """起床・定期実行のサイクルと、その合間の数秒おきの確認を回す常駐ループ。"""
+        last_full = time.monotonic()
+        ticks = 0
         while not self._stop_event.is_set():
-            timed_out = not self._wake_event.wait(timeout=self._SYNC_INTERVAL_SEC)
+            woken = self._wake_event.wait(timeout=self._POLL_INTERVAL_SEC)
             self._wake_event.clear()
             if self._stop_event.is_set():
                 break
+            periodic = time.monotonic() - last_full >= self._SYNC_INTERVAL_SEC
             try:
-                self._run_cycle(periodic=timed_out)
+                # 通信の前に、送信待ちをファイルに残す（通信中に終了しても失わない）
+                self._save_outbox()
+                if self._clipboard is not None:
+                    self._clipboard.save()
+                if woken or periodic:
+                    if periodic:
+                        last_full = time.monotonic()
+                    self._run_cycle(periodic=periodic)
+                    self._run_clipboard()
+                else:
+                    ticks += 1
+                    if idle_seconds() < self._IDLE_THRESHOLD_SEC or ticks % self._IDLE_POLL_STRIDE == 0:
+                        self._poll()
             except Exception as e:  # 想定外の例外で常駐ループを止めない
-                logger.debug(f"履歴同期サイクルで予期しない例外（無視）: {e}")
+                logger.debug(f"履歴同期サイクルで予期しない例外（無視）: {type(e).__name__}")
+
+    def _connection(self, ignore_backoff: bool = False) -> Optional[tuple]:
+        """いま通信してよければ (トークン, URL)、だめなら None。"""
+        with self._lock:
+            enabled, url, token_invalid = self._cfg_enabled, self._cfg_url, self._token_invalid
+        if not (enabled and url) or token_invalid or (not ignore_backoff and time.monotonic() < self._next_allowed_at):
+            return None
+        if not self._check_url(url):
+            return None
+        token = secrets.get_api_key(secrets.SERVICE_SYNC_TOKEN)
+        return (token, url) if token else None
+
+    def _check_url(self, url: str) -> bool:
+        """送ってよい URL か。だめなら理由を状態に出す。"""
+        if is_allowed_server_url(url):
+            return True
+        self._last_error = "同期サーバー URL は https が必要です"
+        return False
+
+    def _run_clipboard(self) -> None:
+        """クリップボードの送受信を 1 周行う。"""
+        # 待ち時間は ClipboardSync が自分で数える（音声の履歴が断られ続けても、こちらまで止めない）
+        connection = self._connection(ignore_backoff=True)
+        if self._clipboard is not None and connection is not None:
+            self._clipboard.run(*connection)
+
+    def _poll(self) -> None:
+        """Mac 側で増えたものがあるかだけを確かめ、あれば受信する。"""
+        connection = self._connection()
+        if connection is None or self._poll_unsupported:
+            return
+        token, url = connection
+        try:
+            resp = self._get_client().get(f"{url}/changes", headers={"Authorization": f"Bearer {token}"})
+            if resp.status_code == 401:
+                self._handle_token_invalid()
+                return
+            if resp.status_code == 404:
+                self._poll_unsupported = True
+                return
+            if resp.status_code != 200:
+                raise ValueError(f"HTTP {resp.status_code}")
+            changes = resp.json()
+            history, clipboard = str(changes["history"]), int(changes["clipboard"])
+        except (httpx.HTTPError, KeyError, TypeError, ValueError) as e:
+            self._last_error = _reason(e)
+            self._log_failure(f"確認に失敗しました: {_reason(e)}")
+            self._record_failure()
+            return
+        self._record_success()
+        self._last_error = None
+        with self._lock:
+            newer = history > str(self._cache.get("cursor") or "")
+            if newer:
+                self._fetch_requested = True
+            pending = bool(self._outbox)
+        if newer or pending:
+            self._run_cycle()
+        if self._clipboard is not None and self._clipboard.needs_run(clipboard):
+            self._run_clipboard()
 
     def _run_cycle(self, periodic: bool = False) -> None:
         """送信・受信を 1 回ぶん行う（テストからも直接呼べるよう分離）。
@@ -295,7 +461,7 @@ class HistorySync:
             cfg_enabled, url, token_invalid = self._cfg_enabled, self._cfg_url, self._token_invalid
         if not (cfg_enabled and url):
             return
-        if token_invalid:
+        if token_invalid or not self._check_url(url):
             return  # apply_config() が呼ばれるまで一切通信しない
         if time.monotonic() < self._next_allowed_at:
             return  # バックオフ中
@@ -347,8 +513,8 @@ class HistorySync:
             try:
                 resp = client.post(f"{url}/history", json=payload, headers=headers)
             except httpx.HTTPError as e:
-                self._last_error = str(e)
-                self._log_failure(f"送信に失敗しました: {e}")
+                self._last_error = _reason(e)
+                self._log_failure(f"送信に失敗しました: {_reason(e)}")
                 self._record_failure()
                 break
             if resp.status_code == 401:
@@ -366,9 +532,11 @@ class HistorySync:
             sent_ids = {e["id"] for e in chunk}
             with self._lock:
                 self._outbox = [e for e in self._outbox if e.get("id") not in sent_ids]
-                self._save_outbox_locked()
+                self._outbox_dirty = True
+            self._save_outbox()
             total_sent += len(chunk)
             self._record_success()
+            self._last_error = None
             self._last_sync = _now_iso()
         return total_sent
 
@@ -396,8 +564,8 @@ class HistorySync:
         try:
             resp = client.get(f"{url}/history", params=params, headers={"Authorization": f"Bearer {token}"})
         except httpx.HTTPError as e:
-            self._last_error = str(e)
-            self._log_failure(f"取得に失敗しました: {e}")
+            self._last_error = _reason(e)
+            self._log_failure(f"取得に失敗しました: {_reason(e)}")
             self._record_failure()
             return 0
         if resp.status_code == 401:
@@ -411,12 +579,13 @@ class HistorySync:
         try:
             items = resp.json().get("items", [])
         except Exception as e:
-            self._last_error = str(e)
-            self._log_failure(f"取得結果の解析に失敗しました: {e}")
+            self._last_error = "受信データを解析できませんでした"
+            self._log_failure(f"取得結果の解析に失敗しました: {type(e).__name__}")
             self._record_failure()
             return 0
 
         self._record_success()
+        self._last_error = None
         self._last_sync = _now_iso()
         if self._merge_cache(items) and self._on_changed is not None:
             try:
@@ -450,7 +619,8 @@ class HistorySync:
             )[:_CACHE_MAX_ITEMS]
             self._cache["items"] = merged
             self._cache["cursor"] = cursor
-            self._save_cache_locked()
+            snapshot = dict(self._cache)
+        self._save_cache(snapshot)
         return merged != before
 
     @staticmethod
@@ -488,7 +658,7 @@ class HistorySync:
         except Exception:
             body = {}
         if body.get("error") == "token_not_configured":
-            self._last_error = "token_not_configured"
+            self._last_error = "サーバー側でトークンが未設定です"
             self._log_failure("サーバー側でトークンが未設定です（sync-worker の設定を確認してください）")
         else:
             self._last_error = f"HTTP {resp.status_code}"
@@ -546,16 +716,20 @@ class HistorySync:
             logger.warning(f"履歴同期: 送信待ちファイルの読み込みに失敗（空で開始します）: {e}")
         return []
 
-    def _save_outbox_locked(self) -> None:
-        """送信待ちファイルを保存する（_lock 保持中に呼ぶこと）。"""
-        try:
-            tmp = self._outbox_path.with_name(self._outbox_path.name + ".tmp")
-            tmp.write_text(
-                json.dumps(self._outbox, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
-            tmp.replace(self._outbox_path)
-        except Exception as e:
-            logger.error(f"履歴同期: 送信待ちファイルの保存に失敗: {e}")
+    def _save_outbox(self) -> None:
+        """送信待ちに変更があればファイルへ書く（常駐スレッドと終了時だけ。貼り付け経路からは呼ばない）。"""
+        with self._outbox_write_lock:
+            # 写しだけを _lock の中で取る。書き込みの間まで持つと enqueue（貼り付け経路）が待たされる
+            with self._lock:
+                if not self._outbox_dirty:
+                    return
+                snapshot, self._outbox_dirty = list(self._outbox), False
+            try:
+                tmp = self._outbox_path.with_name(self._outbox_path.name + ".tmp")
+                tmp.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
+                tmp.replace(self._outbox_path)
+            except Exception as e:
+                logger.error(f"履歴同期: 送信待ちファイルの保存に失敗: {type(e).__name__}")
 
     def _load_cache(self) -> dict:
         """受信キャッシュファイルを読み込む。壊れていれば空で開始する（クラッシュさせない）。"""
@@ -572,13 +746,16 @@ class HistorySync:
             logger.warning(f"履歴同期: 受信キャッシュの読み込みに失敗（空で開始します）: {e}")
         return {"cursor": "", "items": []}
 
-    def _save_cache_locked(self) -> None:
-        """受信キャッシュファイルを保存する（_lock 保持中に呼ぶこと）。"""
+    def _save_cache(self, cache: dict) -> None:
+        """受信キャッシュファイルを保存する（同期のスレッドだけが呼ぶ）。
+
+        _lock の外で書く。中で書くと、貼り付けの直前に呼ばれる enqueue が書き込みを待つ。
+        """
         try:
             tmp = self._cache_path.with_name(self._cache_path.name + ".tmp")
             tmp.write_text(
-                json.dumps(self._cache, ensure_ascii=False, indent=2), encoding="utf-8"
+                json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8"
             )
             tmp.replace(self._cache_path)
         except Exception as e:
-            logger.error(f"履歴同期: 受信キャッシュの保存に失敗: {e}")
+            logger.error(f"履歴同期: 受信キャッシュの保存に失敗: {type(e).__name__}")

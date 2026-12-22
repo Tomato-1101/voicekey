@@ -201,6 +201,21 @@ final class AppController: ObservableObject {
         let sync = HistorySync(history: history, config: config)
         historySync = sync
         history.onAdd = { [weak sync] item in sync?.enqueue(item) }
+        // クリップボードの履歴も Windows と揃える（送り先・トークンは音声入力の履歴の共有と同じ設定を使う）。
+        // 接続先を渡す applyConfig より先につなぐ（後だと、最初の通信が遅い間のコピーを取りこぼす）
+        let clipboardHistory = clipboardHistory
+        let clipboardSync = ClipboardSync(
+            imagesDirectory: clipboardHistory.imagesDirectory,
+            discard: { [weak clipboardHistory] items in
+                MainActor.assumeIsolated { clipboardHistory?.discardRemote(items) }
+            },
+            deliver: { [weak clipboardHistory] items, saved in
+                MainActor.assumeIsolated { clipboardHistory?.mergeRemote(items, completion: saved) }
+            }
+        )
+        clipboardHistory.shareSender = { clipboardSync.sender() }
+        clipboardHistory.onClear = { clipboardSync.discardPending() }
+        sync.attachClipboard(clipboardSync)
         sync.applyConfig()
 
         rebuildTranscribers()
@@ -236,6 +251,12 @@ final class AppController: ObservableObject {
                 }
             }
         }
+        // OFF はその場で効かせる（下の反映は少し遅れる）
+        config.$historySyncEnabled
+            .dropFirst()
+            .filter { !$0 }
+            .sink { [weak sync] _ in sync?.stopSharingNow() }
+            .store(in: &historySyncObservations)
         // URL 欄は 1 文字ごとに保存されるので、打鍵のたびに再接続・ログ出力しないよう少し待つ
         Publishers.CombineLatest(config.$historySyncEnabled, config.$historySyncURL)
             .dropFirst()
@@ -253,6 +274,7 @@ final class AppController: ObservableObject {
         config.$clipboardHistoryEnabled
             .sink { [weak self] enabled in
                 if enabled { self?.clipboardHistory.start() } else { self?.clipboardHistory.stop() }
+                clipboardSync.setRecording(enabled)
             }
             .store(in: &historyLimitObservations)
         // 音声入力の後に戻した原本を、クリップボード履歴が新しいコピーとして記録しないように知らせる
@@ -593,7 +615,10 @@ final class AppController: ObservableObject {
     }
 
     func shutdown() {
+        // 変換中の画像を履歴と送信待ちに入れてから同期を止める（逆だと、コピー直後に終了した分が送られない）
+        clipboardHistory.finishPendingImages()
         historySync.shutdown()
+        clipboardHistory.waitForPendingSaves()
         // 字幕を動かしていたらタップと Aggregate Device を確実に片付ける
         // （残すと HAL 側にゴーストデバイスが溜まる）
         if #available(macOS 26.0, *), let caption = captionStorage as? CaptionService {

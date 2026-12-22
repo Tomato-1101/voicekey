@@ -20,6 +20,7 @@ from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QApplication, QDialog
 
 from src.config.config_manager import ConfigManager
+from src.core.clipboard_history import is_excluded
 from src.core import dictionary_suggestion
 from src.core.history import HistoryStore
 
@@ -34,6 +35,9 @@ class _FakeClipboard:
 
     def setText(self, text):  # noqa: N802 (Qt の命名に合わせる)
         self.text = text
+
+    def setMimeData(self, mime):  # noqa: N802
+        self.text, self.formats = mime.text(), mime.formats()
 
 
 class TestImportDialog(unittest.TestCase):
@@ -156,6 +160,8 @@ class TestDictionaryPageTools(unittest.TestCase):
         page.suggest_button.click()
         self.assertIn("1. こんにちは\n2. 認識: クロードを使う\n   入力: Claude を使う", self.clipboard.text)
         self.assertIn("いまの辞書:\nクロード → Claude\n", self.clipboard.text)
+        # 認識そのままの文が入るので、クリップボードの履歴に残さず Mac にも送らない
+        self.assertTrue(is_excluded(self.clipboard.formats))
         self.assertEqual(page.suggest_message.toolTip(), dictionary_suggestion.copied_message(2))
 
     def test_export_copy(self):

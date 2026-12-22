@@ -2,25 +2,49 @@
 //  ClipboardHistoryStore.swift
 //  クリップボード履歴の記録と永続化
 //
-//  Mac 標準のクリップボード履歴が使いにくいので、コピーしたテキストを新しい順に保持し、
+//  Mac 標準のクリップボード履歴が使いにくいので、コピーしたテキストと画像（スクショ等）を新しい順に保持し、
 //  サイドノッチの履歴パネルから再コピーできるようにする（Maccy のような機能）。
 //  NSPasteboard には変更通知が無いため changeCount を 0.5 秒ごとにポーリングする。
 //  アプリを再起動しても残るよう Application Support に JSON で保存する（権限 0600）。
+//  画像の本体は大きいので JSON には入れず、clipboard-images/<id>.png に 1 枚ずつ置く。
 //
 
 import AppKit
+import CryptoKit
 import Foundation
+import ImageIO
 import os.log
 
 private let log = Logger(subsystem: "com.voicekey.app", category: "clipboard-history")
 
+/// 履歴の画像 1 枚の情報（本体は clipboard-images/<file>）。
+struct ClipboardImage: Codable, Equatable {
+    let file: String
+    let width: Int
+    let height: Int
+    let bytes: Int
+    /// PNG の SHA-256。同じ画像を何行も並べないための照合に使う
+    let hash: String
+}
+
 /// クリップボード履歴 1 件。appBundleID / appName は検出時点の前面アプリ（コピー元の近似）。
 struct ClipboardItem: Codable, Identifiable, Equatable {
     let id: UUID
+    /// コピーした文字。画像の行では空
     let text: String
     let date: Date
     let appBundleID: String?
     let appName: String?
+    /// 画像の行だけ持つ
+    var image: ClipboardImage?
+    /// 同期で届いた行のコピー元の端末（"windows"）。この Mac でコピーした行は nil
+    var device: String?
+
+    /// 同じ中身か（同じ物を何行も並べないための判定）
+    func hasSameContent(as other: ClipboardItem) -> Bool {
+        if let image { return image.hash == other.image?.hash }
+        return other.image == nil && text == other.text
+    }
 }
 
 /// クリップボード履歴のストア。
@@ -40,8 +64,40 @@ final class ClipboardHistoryStore: ObservableObject {
         NSPasteboard.PasteboardType("com.agilebits.onepassword"),
     ]
 
+    /// iPhone などからのユニバーサルクリップボードの印。画像の中身は読む時に端末間で転送されるので、
+    /// メインスレッドを何秒も止めうる（録音の開始が遅れる）。この印の付いた画像は記録しない
+    nonisolated static let remoteClipboardType = NSPasteboard.PasteboardType("com.apple.is-remote-clipboard")
+
+    /// 残す画像の上限（2026-12-22 本人決定: 100 枚・300MB。古い物から消す）
+    nonisolated static let maxImages = 100
+    nonisolated static let maxImageBytes = 300 * 1024 * 1024
+
     /// 履歴（新しい順）
     @Published private(set) var items: [ClipboardItem] = []
+
+    /// この Mac でコピーされた時に「その 1 件を同期の送信待ちへ積む関数」を返す（共有していなければ nil を返す）。
+    /// 送ってよいかはコピーした時点で決める（画像の変換の間に共有が ON になっても、OFF の間のコピーは送らない）
+    var shareSender: (() -> Sender?)?
+    /// 全消去するとき（消した物を後から送らない）。送信待ちを消せたら true
+    var onClear: (() -> Bool)?
+
+    typealias Sender = @Sendable (ClipboardItem) -> Void
+
+    /// 変換が終わり、履歴へ入るのを待っている画像
+    private struct Converted {
+        let item: ClipboardItem
+        let generation: Int
+        let send: Sender?
+    }
+
+    /// 画像用のキューからメインスレッドへの受け渡し。終了時にその場で受け取れるように、async のブロックではなくここへ置く
+    private final class Inbox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var waiting: [Converted] = []
+        func put(_ converted: Converted) { lock.withLock { waiting.append(converted) } }
+        func takeAll() -> [Converted] { lock.withLock { defer { waiting = [] }; return waiting } }
+    }
+    private let inbox = Inbox()
 
     /// 保持する最大件数。下げたら超過分を古い方から捨てて即保存する
     var limit: Int {
@@ -69,6 +125,12 @@ final class ClipboardHistoryStore: ObservableObject {
     /// ファイル書き込み専用の直列キュー。貼り付け・復元を担う MainActor を書き込みで待たせず、
     /// 直列にすることで古い内容が新しい内容を後から上書きする順序の逆転も起こさない
     private let saveQueue = DispatchQueue(label: "com.voicekey.clipboard-history.save")
+    /// 画像の変換・ハッシュ・書き出し専用のキュー（大きいスクショでメインスレッドを止めない）
+    private let imageQueue = DispatchQueue(label: "com.voicekey.clipboard-history.image", qos: .utility)
+    /// 画像の置き場所
+    nonisolated let imagesDirectory: URL
+    /// 消去のたびに進める。変換中に消去されたら、出来上がった画像を履歴へ入れない
+    private var clearGeneration = 0
 
     /// - Parameters:
     ///   - pasteboard: 監視するペーストボード（テストでは専用の名前付きペーストボードを注入する）
@@ -82,30 +144,55 @@ final class ClipboardHistoryStore: ObservableObject {
             .appendingPathComponent("voicekey", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         fileURL = dir.appendingPathComponent("clipboard-history.json")
+        imagesDirectory = dir.appendingPathComponent("clipboard-images", isDirectory: true)
+        try? FileManager.default.createDirectory(
+            at: imagesDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         lastChangeCount = pasteboard.changeCount
         let loaded = Self.load(from: fileURL)
-        items = Array(loaded.items.prefix(limit))
+        // 本体が無くなった画像の行は、押してもコピーできないので出さない
+        items = loaded.items.filter { item in
+            imageURL(for: item).map { FileManager.default.fileExists(atPath: $0.path) } ?? true
+        }
         saveBlocked = loaded.saveBlocked
+        _ = trimToLimit()
+        if loaded.readable { removeOrphanImages() }
+    }
+
+    /// 履歴のどの行も使っていない画像を消す（書き出しと保存の間に落ちたときの残り）。
+    /// 履歴ファイルが読めなかったときは呼ばない（退避した履歴から戻せるように画像は残す）
+    private func removeOrphanImages() {
+        let used = Set(items.compactMap(\.image?.file))
+        let directory = imagesDirectory
+        // init の中で一覧を取っておく。後で取ると、起動直後に書いたばかりの画像まで消しうる
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        let orphans = files.filter { !used.contains($0) }
+        guard !orphans.isEmpty else { return }
+        imageQueue.async {
+            for file in orphans {
+                try? FileManager.default.removeItem(at: directory.appendingPathComponent(file))
+            }
+        }
     }
 
     /// 保存済み JSON を読み込む。読めなければ退避して空で開始する（HistoryStore と同じ方針）
-    private static func load(from fileURL: URL) -> (items: [ClipboardItem], saveBlocked: Bool) {
+    /// readable は「ファイルが無い、または中身を読めた」（＝いまの一覧を正としてよい）
+    private static func load(from fileURL: URL) -> (items: [ClipboardItem], saveBlocked: Bool, readable: Bool) {
         // 空で始めてよいのはファイルが無いときだけ。あるのに読めない（権限・一時的な I/O エラー）ときに
         // 空のまま保存すると中身を上書きして消すので、退避もせず保存だけ止める
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return ([], false) }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return ([], false, true) }
         guard let data = try? Data(contentsOf: fileURL) else {
             log.error("クリップボード履歴ファイルを読めないため、上書きしないよう保存を止めます")
-            return ([], true)
+            return ([], true, false)
         }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         if let loaded = try? decoder.decode([ClipboardItem].self, from: data) {
-            return (loaded, false)
+            return (loaded, false, true)
         }
         // 空で開始したまま保存すると壊れた元ファイルを上書きして消すので退避する。
         // 退避できなければ元ファイルを守るため、このあと保存しない
         let moved = CorruptFileQuarantine.quarantine(fileURL, label: "クリップボード履歴ファイル")
-        return ([], moved == nil)
+        return ([], moved == nil, false)
     }
 
     // MARK: 記録の開始・停止
@@ -138,6 +225,8 @@ final class ClipboardHistoryStore: ObservableObject {
     @discardableResult
     func clear() -> Bool {
         guard !saveBlocked else { return false }
+        // 送信待ちのファイルを先に消す。残ったまま「消した」と言うと、次の起動で送られてしまう
+        guard onClear?() ?? true else { return false }
         do {
             let data = try Self.encode([])
             // 直列キューで書くので、先に積まれた保存が後からこの消去を上書きすることはない
@@ -146,7 +235,10 @@ final class ClipboardHistoryStore: ObservableObject {
             log.error("クリップボード履歴の消去に失敗: \(error.localizedDescription)")
             return false
         }
+        let images = items.compactMap(\.image)
         items = []
+        clearGeneration += 1
+        deleteImageFiles(images)
         return true
     }
 
@@ -173,56 +265,185 @@ final class ClipboardHistoryStore: ObservableObject {
 
         let types = pasteboard.types ?? []
         guard !types.contains(where: { Self.ignoredTypes.contains($0) }) else { return }
-        guard let text = pasteboard.string(forType: .string),
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        // 先頭と同じなら何もしない（Paster が元の中身を書き戻したときに先頭が繰り上がらないように）
-        if items.first?.text == text { return }
-
         let front = NSWorkspace.shared.frontmostApplication
-        let item = ClipboardItem(
-            id: UUID(), text: text, date: Date(),
-            appBundleID: front?.bundleIdentifier, appName: front?.localizedName
-        )
-        // 途中にある同じテキストは消して先頭へ入れ直す（同じ内容を何行も並べない）
-        items.removeAll { $0.text == text }
-        items.insert(item, at: 0)
-        _ = trimToLimit()
+        let source = (id: front?.bundleIdentifier, name: front?.localizedName)
+        // 文字があれば文字を優先する（表計算ソフト等は同じコピーに文字と画像の両方を入れるため）
+        if let text = pasteboard.string(forType: .string),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // 先頭と同じなら何もしない（Paster が元の中身を書き戻したときに先頭が繰り上がらないように）
+            if let first = items.first, first.image == nil, first.text == text { return }
+            add(ClipboardItem(id: UUID(), text: text, date: Date(), appBundleID: source.id, appName: source.name),
+                send: shareSender?())
+            return
+        }
+        guard !types.contains(Self.remoteClipboardType) else { return }
+        if let png = pasteboard.data(forType: .png) {
+            recordImage(png, isPNG: true, source: source)
+        } else if let tiff = pasteboard.data(forType: .tiff) {
+            recordImage(tiff, isPNG: false, source: source)
+        }
+    }
+
+    /// 画像を裏で PNG にして書き出し、終わったら履歴へ入れる
+    private func recordImage(_ data: Data, isPNG: Bool, source: (id: String?, name: String?)) {
+        let id = UUID()
+        let date = Date()
+        let directory = imagesDirectory
+        let generation = clearGeneration
+        let send = shareSender?()
+        imageQueue.async { [weak self, inbox] in
+            // 1 枚で上限を超える画像は入れない（入れても残せない）
+            guard let png = isPNG ? data : NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]),
+                  png.count <= Self.maxImageBytes,
+                  let image = Self.storeImage(png, id: id, in: directory) else { return }
+            let item = ClipboardItem(
+                id: id, text: "", date: date, appBundleID: source.id, appName: source.name, image: image)
+            inbox.put(Converted(item: item, generation: generation, send: send))
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.takeConverted() } }
+        }
+    }
+
+    /// 変換が終わった画像を履歴へ入れる
+    private func takeConverted() {
+        for converted in inbox.takeAll() {
+            // 変換の間に消去された・記録が止まった・もう先頭に同じ画像があるなら、書いたファイルを片付けて終わる
+            guard clearGeneration == converted.generation, isRunning,
+                  items.first?.hasSameContent(as: converted.item) != true else {
+                deleteImageFiles([converted.item.image].compactMap(\.self))
+                continue
+            }
+            add(converted.item, send: converted.send)
+        }
+    }
+
+    /// 変換中の画像が終わるのを待って履歴と送信待ちへ入れる（アプリの終了時。同期を止める前に呼ぶ）
+    func finishPendingImages() {
+        imageQueue.sync {}
+        takeConverted()
+    }
+
+    /// PNG を画像の置き場所へ書き、情報を返す（画像として読めない・書けないなら nil）。裏のキューから呼ぶ
+    nonisolated static func storeImage(_ png: Data, id: UUID, in directory: URL) -> ClipboardImage? {
+        guard let source = CGImageSourceCreateWithData(png as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        let file = "\(id.uuidString.lowercased()).png"
+        do {
+            try write(png, to: directory.appendingPathComponent(file))
+        } catch {
+            log.error("クリップボードの画像の保存に失敗: \(error.localizedDescription)")
+            return nil
+        }
+        let hash = SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined()
+        return ClipboardImage(file: file, width: width, height: height, bytes: png.count, hash: hash)
+    }
+
+    /// 画像の本体の場所（文字の行なら nil）
+    nonisolated func imageURL(for item: ClipboardItem) -> URL? {
+        item.image.map { imagesDirectory.appendingPathComponent($0.file) }
+    }
+
+    /// この Mac でのコピーを記録し、同期へ知らせる
+    private func add(_ item: ClipboardItem, send: Sender?) {
+        insert(item)
         save()
+        send?(item)
+    }
+
+    /// 他の端末のコピー（同期で届いた 1 ページ分）を日時の位置へ入れる。画像は置き場所へ書き出し済みで渡す。
+    /// 保存は 1 回にまとめる（1 件ごとに書くと、たくさん届いたときにメインスレッドの仕事が増える）
+    /// - Parameter completion: ファイルへ書けたかを知らせる（保存用のキューから呼ばれる）
+    func mergeRemote(_ received: [ClipboardItem], completion: (@Sendable (Bool) -> Void)? = nil) {
+        for item in received { mergeRemote(item) }
+        save(completion: completion)
+    }
+
+    /// 履歴へ入れずに、書き出し済みの画像だけを片付ける（受信中に履歴が消去されたとき）
+    func discardRemote(_ received: [ClipboardItem]) {
+        deleteImageFiles(received.compactMap(\.image))
+    }
+
+    private func mergeRemote(_ item: ClipboardItem) {
+        // 手元に同じ中身のもっと新しいコピーがあるなら、並びを変えない
+        if items.contains(where: { $0.hasSameContent(as: item) && $0.date >= item.date }) {
+            // 同じ行がもう一度届いたときは、手元の行がそのファイルを使っているので消さない
+            if let image = item.image, !items.contains(where: { $0.image?.file == image.file }) {
+                deleteImageFiles([image])
+            }
+            return
+        }
+        insert(item)
+    }
+
+    /// 同じ中身の古い行を消して、日時の新しい順の位置へ入れる（同じ内容を何行も並べない）
+    private func insert(_ item: ClipboardItem) {
+        let duplicates = items.filter { $0.hasSameContent(as: item) }
+        items.removeAll { $0.hasSameContent(as: item) }
+        items.insert(item, at: items.firstIndex { $0.date <= item.date } ?? items.count)
+        deleteImageFiles(duplicates.compactMap(\.image).filter { $0.file != item.image?.file })
+        _ = trimToLimit()
     }
 
     // MARK: 保存
 
-    /// limit を超えた分を古い方から捨てる。捨てたら true
+    /// 件数・画像の枚数と容量の上限を超えた分を古い方から捨てる。捨てたら true
     private func trimToLimit() -> Bool {
-        let max = Swift.max(limit, 0)
-        guard items.count > max else { return false }
-        items.removeLast(items.count - max)
+        var images = 0
+        var bytes = 0
+        var kept: [ClipboardItem] = []
+        var dropped: [ClipboardItem] = []
+        for item in items {
+            // 残すと決めた画像だけを数える（捨てる 1 枚の大きさで、残せる画像まで巻き添えにしない）
+            let imageOver = item.image.map { images >= Self.maxImages || bytes + $0.bytes > Self.maxImageBytes } ?? false
+            guard kept.count < Swift.max(limit, 0), !imageOver else {
+                dropped.append(item)
+                continue
+            }
+            kept.append(item)
+            if let image = item.image {
+                images += 1
+                bytes += image.bytes
+            }
+        }
+        guard !dropped.isEmpty else { return false }
+        items = kept
+        deleteImageFiles(dropped.compactMap(\.image))
         return true
     }
 
-    /// 保存する。エンコードは items を読むので MainActor で行い、ファイル書き込みだけ直列キューへ回す
-    private func save() {
-        guard !saveBlocked else { return }
-        let data: Data
-        do {
-            data = try Self.encode(items)
-        } catch {
-            log.error("クリップボード履歴の保存に失敗: \(error.localizedDescription)")
+    /// 履歴から外れた画像の本体を消す
+    private func deleteImageFiles(_ images: [ClipboardImage]) {
+        guard !images.isEmpty, !saveBlocked else { return }
+        let urls = images.map { imagesDirectory.appendingPathComponent($0.file) }
+        imageQueue.async {
+            for url in urls { try? FileManager.default.removeItem(at: url) }
+        }
+    }
+
+    /// 保存する。一覧の写しだけを渡し、JSON 化も書き込みも直列キューで行う（録音キーと同じメインスレッドを使わない）
+    private func save(completion: (@Sendable (Bool) -> Void)? = nil) {
+        guard !saveBlocked else {
+            completion?(false)
             return
         }
+        let snapshot = items
         let fileURL = fileURL
         saveQueue.async {
             do {
-                try Self.write(data, to: fileURL)
+                try Self.write(Self.encode(snapshot), to: fileURL)
+                completion?(true)
             } catch {
                 // 本文はログに出さない（エラーの種類だけ）
                 log.error("クリップボード履歴の保存に失敗: \(error.localizedDescription)")
+                completion?(false)
             }
         }
     }
 
     /// 積まれている保存が書き終わるまで待つ（テストで別インスタンスから読み直す前に使う）
     func waitForPendingSaves() {
+        imageQueue.sync {}
         saveQueue.sync {}
     }
 

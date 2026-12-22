@@ -5,9 +5,13 @@
 //  HistoryStore の追加通知からは utility キューへ積むだけにし、ファイル I/O・HTTP・
 //  バックオフを 1 本の直列キューで処理する。録音から貼り付けまでの経路を待たせない。
 //
+//  数秒おきに GET /changes（中身の無い軽い確認）を呼び、増えていたときだけ受信する。
+//  クリップボードの同期（ClipboardSync）もこの確認に相乗りし、サイドノッチの中身を両端末で揃える。
+//
 
 
 import Combine
+import CoreGraphics
 import CryptoKit
 import Foundation
 import OSLog
@@ -24,6 +28,12 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
     static let batchSize = 200
     static let maxCacheItems = 200
     static let syncInterval: TimeInterval = 300
+    /// 変化の確認の間隔。Workers の無料枠（1 日 10 万回）に 2 台で収まる長さ
+    static let pollInterval: TimeInterval = 5
+    /// 操作が無い間は確認をこの回数に 1 回へ減らす（＝60 秒おき。見ていない間の通信と電池を節約する）
+    static let idlePollStride = 12
+    /// これだけ操作が無ければ「見ていない」とみなす
+    static let idleThreshold: TimeInterval = 180
     static let initialBackoff: TimeInterval = 10
     static let maximumBackoff: TimeInterval = 300
 
@@ -31,6 +41,9 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
     @Published private(set) var lastSyncAt: Date?
     @Published private(set) var errorMessage: String?
     @Published private(set) var tokenConfigured = false
+    /// クリップボードの同期の状態（ClipboardSync が知らせてくる）
+    @Published private(set) var clipboardPendingCount = 0
+    @Published private(set) var clipboardErrorMessage: String?
 
     private weak var history: HistoryStore?
     private let configurationProvider: @MainActor () -> Configuration
@@ -59,7 +72,20 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
     private var lastError: String?
     private var periodicTimer: DispatchSourceTimer?
     private var retryTimer: DispatchSourceTimer?
+    private var pollTimer: DispatchSourceTimer?
+    private var pollTick = 0
+    /// 古い Worker（/changes が無い）につながっている。設定を直すまで確認をやめ、5 分周期だけで動く
+    private var pollUnsupported = false
+    private var clipboard: ClipboardSync?
+    /// 設定の OFF を、通信中の queue を待たずに伝えるための控え
+    @MainActor private var attachedClipboard: ClipboardSync?
     private var stopped = false
+    /// 終了処理が通信を打ち切ったか（queue の外から立てる）
+    private let closeLock = NSLock()
+    private var closed = false
+    /// 設定を読むたびに進める。queue で順番を待っていた古い設定が、OFF の後にクリップボードの共有を戻さないため
+    private let revisionLock = NSLock()
+    private var revision = 0
 
     @MainActor
     convenience init(history: HistoryStore, config: ConfigStore) {
@@ -123,12 +149,54 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
         retryTimer?.cancel()
     }
 
+    /// クリップボードの同期を相乗りさせる（設定・トークン・変化の確認を共有する）
+    @MainActor
+    func attachClipboard(_ sync: ClipboardSync) {
+        sync.onStatus = { [weak self] pending, error in
+            DispatchQueue.main.async {
+                self?.clipboardPendingCount = pending
+                self?.clipboardErrorMessage = error
+            }
+        }
+        attachedClipboard = sync
+        let revision = revisionLock.withLock { self.revision }
+        queue.async { [weak self] in
+            self?.clipboard = sync
+            self?.configureClipboard(token: self?.tokenProvider(), revision: revision)
+        }
+    }
+
+    /// クリップボードの同期へ接続先を渡す。送り先の URL が使えないときは止める（http の外部サーバーへ送らない）
+    /// - Parameter revision: この設定を読んだときの番号（その後に設定が変わっていたら何もしない）
+    private func configureClipboard(token: String?, revision: Int) {
+        let usable = configuration.enabled && Self.isAllowedServerURL(configuration.url)
+        revisionLock.withLock {
+            guard self.revision == revision else { return }
+            clipboard?.configure(url: usable ? configuration.url : nil, token: token)
+        }
+    }
+
+    /// 共有を OFF にした瞬間に呼ぶ。設定の反映（applyConfig）は URL の打鍵をまとめるため少し遅れて届くので、
+    /// その間のコピーと、送りかけの残りを送らない
+    @MainActor
+    func stopSharingNow() {
+        revisionLock.withLock { revision += 1 }
+        attachedClipboard?.configure(url: nil, token: nil)
+        queue.async { [weak self] in self?.configuration.enabled = false }
+    }
+
     // MARK: - 公開 API
 
     /// 設定を読み直し、401 停止とバックオフを解除して即時同期する。
     @MainActor
     func applyConfig() {
         let next = configurationProvider()
+        // 通信中でもその場で止める（下の queue は通信が終わるまで順番が来ない）
+        if !next.enabled { stopSharingNow() }
+        let revision = revisionLock.withLock { () -> Int in
+            self.revision += 1
+            return self.revision
+        }
         queue.async { [weak self] in
             guard let self, !self.stopped else { return }
             self.configuration = Configuration(
@@ -137,6 +205,7 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
                     .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             )
             self.tokenInvalid = false
+            self.pollUnsupported = false
             self.inErrorStreak = false
             self.backoff = 0
             self.nextAllowedAt = 0
@@ -146,8 +215,9 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
 
             let token = self.tokenProvider()
             self.publishState(tokenConfigured: token?.isEmpty == false)
+            self.configureClipboard(token: token, revision: revision)
             if self.configuration.enabled {
-                ActionLog.shared.write("history-sync", "履歴同期: 有効 (\(self.configuration.url))")
+                ActionLog.shared.write("history-sync", "履歴同期: 有効 (\(URL(string: self.configuration.url)?.host ?? "URL 不正"))")
             } else {
                 ActionLog.shared.write("history-sync", "履歴同期: 無効")
             }
@@ -179,6 +249,7 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
         queue.async { [weak self] in
             guard let self, self.automaticScheduling else { return }
             self.runCycle(forceFetch: true)
+            self.clipboard?.requestCycle()
         }
     }
 
@@ -205,19 +276,27 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
     static func isAllowedServerURL(_ value: String) -> Bool {
         guard let url = URL(string: value.trimmingCharacters(in: .whitespacesAndNewlines)),
               let scheme = url.scheme?.lowercased(),
-              let host = url.host?.lowercased(), !host.isEmpty else { return false }
+              let host = url.host?.lowercased(), !host.isEmpty,
+              url.user == nil, url.query == nil, url.fragment == nil else { return false }
         if scheme == "https" { return true }
         return scheme == "http" && (host == "127.0.0.1" || host == "localhost")
     }
 
-    /// アプリ終了時にタイマーを止める。
+    /// アプリ終了時にタイマーを止める。通信中なら打ち切る（終了を通信の完了まで待たせない）
     func shutdown() {
+        closeLock.withLock {
+            closed = true
+            session.invalidateAndCancel()
+        }
         queue.sync {
             stopped = true
             periodicTimer?.cancel()
             periodicTimer = nil
             retryTimer?.cancel()
             retryTimer = nil
+            pollTimer?.cancel()
+            pollTimer = nil
+            clipboard?.shutdown()
         }
     }
 
@@ -225,6 +304,10 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
 
     func runCycleForTesting(forceFetch: Bool = true) {
         queue.sync { runCycle(forceFetch: forceFetch) }
+    }
+
+    func pollForTesting() {
+        queue.sync { poll() }
     }
 
     func waitForIdleForTesting() {
@@ -244,7 +327,57 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
             timer.setEventHandler { [weak self] in self?.runCycle(forceFetch: true) }
             self.periodicTimer = timer
             timer.resume()
+
+            let pollTimer = DispatchSource.makeTimerSource(queue: self.queue)
+            pollTimer.schedule(deadline: .now() + Self.pollInterval, repeating: Self.pollInterval, leeway: .seconds(1))
+            pollTimer.setEventHandler { [weak self] in
+                guard let self else { return }
+                self.pollTick += 1
+                // 最後の操作からの秒数（キー・マウスのどれでも）
+                let idle = CGEventSource.secondsSinceLastEventType(
+                    .combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+                if idle < Self.idleThreshold || self.pollTick % Self.idlePollStride == 0 { self.poll() }
+            }
+            self.pollTimer = pollTimer
+            pollTimer.resume()
         }
+    }
+
+    /// 他の端末で増えたものがあるかだけを確かめ、あれば受信する
+    private func poll() {
+        guard !stopped, configuration.enabled, !tokenInvalid, !pollUnsupported,
+              Self.isAllowedServerURL(configuration.url), uptime() >= nextAllowedAt,
+              let token = tokenProvider(), !token.isEmpty,
+              let url = URL(string: configuration.url + "/changes") else { return }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        guard let response = perform(request) else {
+            recordFailure("ネットワークエラー")
+            return
+        }
+        switch response.status {
+        case 200: break
+        case 401:
+            handleInvalidToken()
+            return
+        case 404:
+            pollUnsupported = true
+            return
+        default:
+            recordFailure("HTTP \(response.status)")
+            return
+        }
+        guard let changes = try? JSONDecoder().decode(Changes.self, from: response.data) else {
+            recordFailure("受信データを解析できませんでした")
+            return
+        }
+        if inErrorStreak {
+            recordSuccess()
+            publishState()
+        }
+        if changes.history > cache.since || !outbox.isEmpty { runCycle(forceFetch: true) }
+        clipboard?.serverChanged(latest: changes.clipboard)
     }
 
     private func runCycle(forceFetch: Bool, token suppliedToken: String? = nil) {
@@ -402,12 +535,17 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
     private func perform(_ request: URLRequest) -> (status: Int, data: Data)? {
         let semaphore = DispatchSemaphore(value: 0)
         var result: (Int, Data)?
-        let task = session.dataTask(with: request) { data, response, _ in
-            if let http = response as? HTTPURLResponse {
-                result = (http.statusCode, data ?? Data())
+        // 閉じた後のセッションで通信を作ると例外で落ちるので、確認と作成を同じロックの中で行う
+        let created = closeLock.withLock { () -> URLSessionDataTask? in
+            guard !closed else { return nil }
+            return session.dataTask(with: request) { data, response, _ in
+                if let http = response as? HTTPURLResponse {
+                    result = (http.statusCode, data ?? Data())
+                }
+                semaphore.signal()
             }
-            semaphore.signal()
         }
+        guard let task = created else { return nil }
         task.resume()
         if semaphore.wait(timeout: .now() + 11) == .timedOut {
             task.cancel()
@@ -575,7 +713,7 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
         return UUID(uuid: tuple)
     }
 
-    private static let postDateFormatter: ISO8601DateFormatter = {
+    static let postDateFormatter: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
@@ -653,6 +791,11 @@ final class HistorySync: ObservableObject, @unchecked Sendable {
             case appName = "app_name"
             case receivedAt = "received_at"
         }
+    }
+
+    private struct Changes: Decodable {
+        let history: String
+        let clipboard: Int
     }
 
     private struct GetEnvelope: Decodable { let items: [CloudItem] }

@@ -30,6 +30,7 @@ from ...core import dictionary_import, dictionary_suggestion, symbol_filter
 from ...utils.logger import get_logger
 from .. import icons, theme
 from ..components import CapsuleButton, MessageLabel, SettingRow, SettingsGroup, Switch, Text
+from ..side_notch import marked_mime_data
 from ..theme import Metrics, Theme
 from .context import PageContext
 from .dictionary_import_dialog import DictionaryImportDialog
@@ -255,7 +256,8 @@ class DictionaryPage(SettingsPage):
         if count == 0:
             self.suggest_message.show_message(dictionary_suggestion.EMPTY_MESSAGE)
             return
-        QApplication.clipboard().setText(text)
+        # 認識そのままの文が入るので、履歴にも残さず Mac にも送らない印を付ける
+        QApplication.clipboard().setMimeData(marked_mime_data(text))
         self.suggest_message.show_message(dictionary_suggestion.copied_message(count), "ok")
 
     # ----- 辞書の言葉を認識エンジンにも渡す（Mac 版と同じ文言・同じ位置） -----

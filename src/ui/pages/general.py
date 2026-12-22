@@ -52,7 +52,11 @@ ACCENT_OPTIONS = (
 _DETECT_OK_MS = 2000
 _DETECT_FAIL_MS = 4000
 
-_SYNC_CAPTION = "Cloudflare 上の自分専用 Worker に履歴を送り、Mac で入力した履歴もここに表示します。"
+_SYNC_CAPTION = (
+    "Cloudflare 上の自分専用 Worker を通して、音声入力とクリップボードの履歴を数秒で揃えます。"
+    "クリップボードの中身は暗号化して送り、サーバーからは 7 日で消えます。"
+    "20MB を超える画像はこの PC にだけ残ります。"
+)
 
 
 def appearance_from(get: Callable) -> str:
@@ -337,6 +341,7 @@ class GeneralPage(SettingsPage):
         self.clipboard_switch = Switch()
         local.add_row(SettingRow(
             "クリップボードの履歴を残す",
+            "コピーした文字と画像（スクショなど）を残します。画像は 100 枚・300MB まで。"
             "パスワード管理アプリなど、履歴に残さない印が付いたコピーは記録しません。",
             self.clipboard_switch,
         ))
@@ -531,7 +536,8 @@ class GeneralPage(SettingsPage):
         answer = QMessageBox.question(
             self,
             "クリップボードの履歴を消去",
-            "クリップボードの履歴をすべて消去しますか？この操作は取り消せません。",
+            "この PC のクリップボードの履歴をすべて消去しますか？この操作は取り消せません。\n"
+            "共有した分は、Mac と同期サーバー（7 日で消えます）には残ります。",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
@@ -780,6 +786,10 @@ class GeneralPage(SettingsPage):
             return
         if status.get("token_invalid"):
             self.sync_status.show_message("トークンが無効です（保存し直してください）", "warn")
+            return
+        error = status.get("last_error")
+        if error:
+            self.sync_status.show_message(f"{error}（送信待ち {status.get('pending', 0)} 件。自動でやり直します）", "warn")
             return
         last_sync = status.get("last_sync")
         last_text = None

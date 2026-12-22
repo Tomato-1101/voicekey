@@ -250,6 +250,27 @@ enum UISnapshotTestMode {
             pasteboard.setString(c, forType: .string)
             clipboard.checkNow()
         }
+        // スクショの行（Mac でコピーした画像と、Windows から届いた画像・文字）
+        let shot = NSImage(size: NSSize(width: 640, height: 360), flipped: false) { rect in
+            NSGradient(starting: .systemTeal, ending: .systemIndigo)?.draw(in: rect, angle: 30)
+            NSColor.white.setFill()
+            NSBezierPath(roundedRect: rect.insetBy(dx: 60, dy: 50), xRadius: 14, yRadius: 14).fill()
+            return true
+        }
+        if let tiff = shot.tiffRepresentation,
+           let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            for (offset, device) in [(0.0, nil), (-1.0, "windows")] as [(Double, String?)] {
+                let id = UUID()
+                guard let image = ClipboardHistoryStore.storeImage(
+                    png + Data(count: device == nil ? 0 : 1), id: id, in: clipboard.imagesDirectory) else { continue }
+                clipboard.mergeRemote([ClipboardItem(
+                    id: id, text: "", date: Date().addingTimeInterval(offset),
+                    appBundleID: device == nil ? "com.apple.finder" : nil, appName: nil, image: image, device: device)])
+            }
+        }
+        clipboard.mergeRemote([ClipboardItem(
+            id: UUID(), text: "https://example.com/from-windows", date: Date().addingTimeInterval(-2),
+            appBundleID: nil, appName: nil, device: "windows")])
         return SideNotchHistoryView(history: history, clipboard: clipboard, onOpenHome: {}, onClose: {})
             .tint(Brand.signal)
     }

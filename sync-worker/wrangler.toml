@@ -10,3 +10,8 @@ workers_dev = true
 binding = "DB"
 database_name = "voicekey-history"
 database_id = "2dfcb545-21e3-450d-a1cb-0c5883261e0a"
+
+# クリップボードの画像の本体（端末側で暗号化済み）。期限付きで置き、過ぎたら KV が自動で消す
+[[kv_namespaces]]
+binding = "CLIP_BLOBS"
+id = "52641d01f29b4abe8ffaebd94674afb2"

@@ -204,11 +204,60 @@ enum SideNotchEntry: Identifiable {
         case .clip(let item): return item.appName
         }
     }
+    var image: ClipboardImage? {
+        if case .clip(let item) = self { return item.image }
+        return nil
+    }
 }
 
 /// 履歴パネルの絞り込み
 enum SideNotchFilter: Hashable {
     case all, voice, clipboard
+}
+
+/// 画像の行に出す縮小版。枠の大きさは読み込み前後で変えない（一覧がずれないように）。
+/// 原寸のスクショをそのまま描くと重いので、裏で縮小した物だけを持つ。
+private struct ClipboardThumbnail: View {
+    let url: URL
+    @State private var thumbnail: NSImage?
+
+    private static let height: CGFloat = 72
+    private static let cache: NSCache<NSURL, NSImage> = {
+        let cache = NSCache<NSURL, NSImage>()
+        cache.countLimit = 60
+        return cache
+    }()
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            if let image = thumbnail ?? Self.cache.object(forKey: url as NSURL) {
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 5))
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: Self.height, maxHeight: Self.height, alignment: .leading)
+        .task(id: url) {
+            guard Self.cache.object(forKey: url as NSURL) == nil else { return }
+            let url = url
+            let image = await Task.detached(priority: .userInitiated) { Self.makeThumbnail(url) }.value
+            guard let image else { return }
+            Self.cache.setObject(image, forKey: url as NSURL)
+            thumbnail = image
+        }
+    }
+
+    private nonisolated static func makeThumbnail(_ url: URL) -> NSImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 520,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return NSImage(cgImage: image, size: .zero)
+    }
 }
 
 // MARK: - 履歴パネルの中身（SwiftUI）
@@ -246,6 +295,7 @@ struct SideNotchHistoryView: View {
         guard !q.isEmpty else { return entries }
         return entries.filter { entry in
             entry.text.localizedCaseInsensitiveContains(q)
+                || (entry.image != nil && "画像".contains(q))
                 || (entry.appName?.localizedCaseInsensitiveContains(q) ?? false)
         }
     }
@@ -372,6 +422,7 @@ struct SideNotchHistoryView: View {
             HStack(alignment: .top, spacing: 10) {
                 Self.appIconView(bundleID: entry.appBundleID, size: 22)
                 VStack(alignment: .leading, spacing: 3) {
+                    if let url = imageURL(entry) { ClipboardThumbnail(url: url) }
                     Text(displayText(entry))
                         .font(.system(size: 12))
                         .lineLimit(2)
@@ -406,8 +457,10 @@ struct SideNotchHistoryView: View {
         case .voice(let item):
             return item.device != nil && item.device != "mac" ? "[Windows] \(item.text)" : item.text
         case .clip(let item):
+            let origin = item.device == nil ? "" : "[Windows] "
+            if let image = item.image { return "\(origin)画像 \(image.width)×\(image.height)" }
             // 巨大なテキストで描画が重くならないよう先頭だけ出す（コピーは全文）。2 行表示なので改行は詰める
-            return String(item.text.prefix(500))
+            return origin + String(item.text.prefix(500))
                 .components(separatedBy: .newlines)
                 .joined(separator: " ")
         }
@@ -416,8 +469,13 @@ struct SideNotchHistoryView: View {
     private func kindSymbol(_ entry: SideNotchEntry) -> String {
         switch entry {
         case .voice: return "mic"
-        case .clip: return "doc.on.clipboard"
+        case .clip(let item): return item.image == nil ? "doc.on.clipboard" : "photo"
         }
+    }
+
+    private func imageURL(_ entry: SideNotchEntry) -> URL? {
+        guard case .clip(let item) = entry else { return nil }
+        return clipboard.imageURL(for: item)
     }
 
     // MARK: フッタ
@@ -489,8 +547,15 @@ struct SideNotchHistoryView: View {
     /// NSPasteboard 経由なのでフォーカスを奪わない（前面アプリの入力状態を壊さない）。
     private func copy(_ entry: SideNotchEntry) {
         let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(entry.text, forType: .string)
+        if let url = imageURL(entry) {
+            // 読めなければ、いまのクリップボードを消さずに何もしない
+            guard let png = try? Data(contentsOf: url) else { return }
+            pasteboard.clearContents()
+            pasteboard.setData(png, forType: .png)
+        } else {
+            pasteboard.clearContents()
+            pasteboard.setString(entry.text, forType: .string)
+        }
         // パネルからのコピーをクリップボード履歴に記録し直さない（並びが変わったり重複したりしないように）
         pasteboard.setData(Data(), forType: ClipboardHistoryStore.transientType)
         copiedId = entry.id

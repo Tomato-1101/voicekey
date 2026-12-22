@@ -60,6 +60,37 @@ private enum HistorySyncCLITestMode {
         let windows = history.allItems.filter { $0.device == "windows" }
         let label = windows.first.map { "[Windows] \($0.text)" } ?? "missing"
         print("[HISTORY-SYNC-TEST] status=\(windows.isEmpty ? "error" : "ok") received=\(windows.count) display=\(label)")
+
+        // クリップボードの文字と画像も、本物の通信で往復させる（専用のペーストボードを使い、本人のには触れない）
+        let pasteboard = NSPasteboard(name: .init("voicekey-sync-cli-test-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let store = ClipboardHistoryStore(pasteboard: pasteboard, directory: directory)
+        let clipboard = ClipboardSync(imagesDirectory: store.imagesDirectory, directory: directory) { [weak store] items, saved in
+            MainActor.assumeIsolated { store?.mergeRemote(items, completion: saved) }
+        }
+        store.shareSender = { clipboard.sender() }
+        sync.attachClipboard(clipboard)
+        clipboard.setRecording(true)
+        store.start()
+        sync.waitForIdleForTesting()
+        clipboard.waitForIdleForTesting()
+        pasteboard.clearContents()
+        pasteboard.setString("Mac からコピーした文字", forType: .string)
+        store.checkNow()
+        if let image = NSApplication.shared.applicationIconImage.tiffRepresentation {
+            pasteboard.clearContents()
+            pasteboard.setData(image, forType: .tiff)
+            store.checkNow()
+        }
+        for _ in 0..<3 {
+            store.waitForPendingSaves()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            clipboard.waitForIdleForTesting()
+        }
+        let received = store.items.filter { $0.device == "windows" }
+        let images = received.filter { $0.image != nil }.count
+        let sent = store.items.count - received.count
+        print("[CLIPBOARD-SYNC-TEST] status=\(received.isEmpty || sent != 2 ? "error" : "ok") sent=\(sent) received_text=\(received.count - images) received_image=\(images)")
         sync.shutdown()
         return true
     }

@@ -33,6 +33,7 @@ from ...core import api_pricing, engines
 from ..charts import BarChart, LevelMeter, MeterBar
 from ..components import Card, CapsuleButton, MessageLabel, ScrollPage, Segmented, Text
 from .. import icons, theme
+from ..side_notch import marked_mime_data
 from ..theme import Theme
 from .context import PageContext
 
@@ -1106,7 +1107,8 @@ class HomePage(QWidget):
         text = self._history_texts[index]
         if not text:
             return
-        QApplication.clipboard().setText(text)
+        # 履歴からのコピーなので、クリップボードの履歴に二重に残さない（サイドノッチと同じ）
+        QApplication.clipboard().setMimeData(marked_mime_data(text))
         self._copy_generation += 1
         generation = self._copy_generation
         for i, row in enumerate(self.history_rows):
